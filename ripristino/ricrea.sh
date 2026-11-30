@@ -35,6 +35,7 @@ echo "== Battito verso Kuma"
 install -d -o "$UTENTE" -g root -m 755 /srv/dati/stato
 install -o "$UTENTE" -g "$UTENTE" -m 755 "$F/srv-dati/vita.sh" /srv/dati/stato/vita.sh
 install -o "$UTENTE" -g "$UTENTE" -m 644 "$F/srv-dati/stampante-guardia.py" /srv/dati/stato/stampante-guardia.py
+install -o "$UTENTE" -g "$UTENTE" -m 755 "$F/srv-dati/stampante-cmd.py" /srv/dati/stato/stampante-cmd.py
 if [ ! -f /srv/dati/stato/kuma_push.env ]; then
   install -o "$UTENTE" -g "$UTENTE" -m 600 "$F/srv-dati/kuma_push.env.example" /srv/dati/stato/kuma_push.env
   echo "ATTENZIONE: scrivi l'URL vero in /srv/dati/stato/kuma_push.env (segnaposto messo)"

@@ -4,7 +4,7 @@ e a stampa finita bene spegne la presa Shelly quando l'ugello e' freddo. Non dip
 
 In telegram.env accanto allo script: TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, PRESA (es. http://shellyplugmg3-xxxx.local).
 La chiave API si legge da OctoPrint.
-Solo sendPhoto/sendMessage: gli aggiornamenti del bot li legge gia' un altro programma.
+Solo sendPhoto/sendMessage: gli aggiornamenti del bot (pulsanti compresi) li legge il bot di casa.
   --autotest   controlla la logica senza toccare niente
   --prova      manda un messaggio di prova con foto
 """
@@ -18,6 +18,10 @@ OGNI = 15             # secondi
 TEMP_SICURA = 50.0    # sotto: si puo' togliere corrente
 ATTESA_MAX = 3600     # oltre: si rinuncia a spegnere e si avvisa
 SPENTA = "Stampante spenta."   # senza foto: a stampante spenta non dice niente
+# Pulsanti dell'avviso di pausa: li riceve il bot di casa (modulo stampante.py), che chiede conferma.
+PULSANTI = {"inline_keyboard": [[{"text": "Riprendi", "callback_data": "st:riprendi"},
+                                 {"text": "Annulla stampa", "callback_data": "st:annulla"},
+                                 {"text": "Foto nuova", "callback_data": "st:foto"}]]}
 OCCUPATA = ("Printing", "Paus", "Cancel", "Finishing", "Resuming", "Starting")
 
 
@@ -80,6 +84,7 @@ def chiave_api():
 
 def manda(testo):
     """True se consegnato. Gli errori non si stampano interi: l'URL contiene il token."""
+    import json
     import requests
     env = leggi_env()
     base = f"https://api.telegram.org/bot{env['TELEGRAM_TOKEN']}/"
@@ -93,13 +98,14 @@ def manda(testo):
                 foto = r.content
     except requests.RequestException:
         pass
+    extra = {"reply_markup": json.dumps(PULSANTI)} if testo.startswith("⏸") else {}
     try:
         if foto:
-            r = requests.post(base + "sendPhoto", data={"chat_id": chat, "caption": testo},
+            r = requests.post(base + "sendPhoto", data={"chat_id": chat, "caption": testo, **extra},
                               files={"photo": ("stampante.jpg", foto)}, timeout=60)
         else:
             nota = "\n(foto non disponibile)" if con_foto else ""
-            r = requests.post(base + "sendMessage", data={"chat_id": chat, "text": testo + nota}, timeout=30)
+            r = requests.post(base + "sendMessage", data={"chat_id": chat, "text": testo + nota, **extra}, timeout=30)
         if not r.ok:
             print("Telegram ha risposto", r.status_code, flush=True)
         return r.ok

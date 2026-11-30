@@ -107,6 +107,10 @@ Avvisi della stampa e spegnimento a fine stampa (`stampante-guardia`): scrivi `/
 `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` e `PRESA` (indirizzo `http://...local` della presa Shelly della stampante), poi
 `python -B /srv/dati/stato/stampante-guardia.py --prova` con il python del venv di OctoPrint.
 
+Comandi dal bot di casa (`stampante-cmd.py`): in `authorized_keys` di `pi` una riga per la chiave del bot,
+`restrict,command="/srv/dati/octoprint/venv/bin/python -B /srv/dati/stato/stampante-cmd.py" <chiave pubblica>` (con la root in
+overlay va scritta anche in `/media/root-ro`). La chiave sa solo eseguire quel programma, che ricontrolla lo stato prima di agire.
+
 Rilevamento stampe fallite (plugin Obico, installato da `ricrea.sh`): in OctoPrint, impostazioni di Obico, indica il proprio server
 Obico, disattiva lo streaming video (il Pi 3 manda solo le foto) e collega la stampante col codice dato dal server.
 

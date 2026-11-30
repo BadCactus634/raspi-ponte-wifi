@@ -14,7 +14,7 @@ UTENTE=${UTENTE:-pi}
 OCTO_VER=1.11.8
 
 echo "== Pacchetti"
-pacchetti="python3-venv hostapd iw curl"
+pacchetti="python3-venv hostapd iw curl ustreamer"
 # shellcheck disable=SC2086
 dpkg -s $pacchetti >/dev/null 2>&1 || { apt-get update; apt-get install -y --no-install-recommends $pacchetti; }
 # Debian installa hostapd gia' mascherato: lo lancia ponte-ap, non systemd
@@ -24,6 +24,7 @@ echo "== Unita' systemd"
 install -m 644 "$F/etc/systemd/system/octoprint.service" /etc/systemd/system/octoprint.service
 install -m 644 "$F/etc/systemd/system/enjoybuds-vita.service" /etc/systemd/system/enjoybuds-vita.service
 install -m 644 "$F/etc/systemd/system/wlap-powersave.service" /etc/systemd/system/wlap-powersave.service
+install -m 644 "$F/etc/systemd/system/webcam.service" /etc/systemd/system/webcam.service
 install -d /etc/systemd/system/systemd-remount-fs.service.d
 install -m 644 "$F/etc/systemd/system/systemd-remount-fs.service.d/override.conf" \
   /etc/systemd/system/systemd-remount-fs.service.d/override.conf
@@ -57,7 +58,7 @@ if ! sudo -u "$UTENTE" "$D/venv/bin/octoprint" --basedir "$D/base" user list 2>/
 fi
 
 echo "== Abilitazione"
-systemctl enable octoprint.service enjoybuds-vita.service wlap-powersave.service
+systemctl enable octoprint.service enjoybuds-vita.service wlap-powersave.service webcam.service
 echo
 echo "Fatto. Controlli: systemctl is-enabled octoprint enjoybuds-vita ponte-ap; poi riavvia e segui RIPRISTINO.md, passo 7."
 echo "Collegamento stampante a mano (autoconnect spento apposta): vedi RIPRISTINO.md."

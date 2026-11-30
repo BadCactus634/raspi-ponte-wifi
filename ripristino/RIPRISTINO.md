@@ -80,7 +80,7 @@ git clone https://github.com/BadCactus634/raspi-ponte-wifi.git && cd raspi-ponte
 sudo bash ricrea.sh
 ```
 
-Fa: pacchetti (`python3-venv`, `hostapd`, `iw`, `curl`), `hostapd` mascherato, unita' `octoprint`, `enjoybuds-vita`, `wlap-powersave`, override di `systemd-remount-fs` (con la root in overlay il rimontaggio esce sempre con status 1: non e' un guasto), `vita.sh`, venv di OctoPrint 1.11.8 con le versioni del ponte vivo, `config.yaml` e profilo stampante da modello.
+Fa: pacchetti (`python3-venv`, `hostapd`, `iw`, `curl`, `ustreamer`), unita' `webcam` (USB, porta 8080; il percorso del dispositivo e' quello di questa webcam), `hostapd` mascherato, unita' `octoprint`, `enjoybuds-vita`, `wlap-powersave`, override di `systemd-remount-fs` (con la root in overlay il rimontaggio esce sempre con status 1: non e' un guasto), `vita.sh`, venv di OctoPrint 1.11.8 con le versioni del ponte vivo, `config.yaml` e profilo stampante da modello.
 
 A mano, perche' sono segreti:
 
@@ -100,6 +100,8 @@ curl -s -X POST http://10.42.0.1:5000/api/connection -H "X-Api-Key: <chiave API>
 ```
 
 OctoPrint ascolta sulla porta 5000 di LAN (10.42.0.1), AP (10.42.1.1) e VPN; l'unita' mette una regola nft che la blocca da `wlwan` (la rete dello studentato). Se la stampante risulta "Offline" dopo un riavvio, e' normale: va ricollegata come sopra.
+
+Webcam in OctoPrint (Impostazioni > Classic Webcam): stream `http://10.77.0.3:8080/stream`, snapshot `http://127.0.0.1:8080/snapshot`, formato 4:3.
 
 ## 6. Reti di riserva (facoltativo)
 

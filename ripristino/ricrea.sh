@@ -52,6 +52,8 @@ if [ ! -f "$D/base/config.yaml" ]; then
   install -o "$UTENTE" -g "$UTENTE" -m 600 "$F/srv-dati/octoprint/config.yaml.template" "$D/base/config.yaml"
   echo "ATTENZIONE: in $D/base/config.yaml sostituisci api.key (credenziali/octoprint-apikey.txt)"
 fi
+"$D/venv/bin/python" -c "import octoprint_obico" 2>/dev/null ||
+  sudo -u "$UTENTE" "$D/venv/bin/pip" install --no-input "https://github.com/TheSpaghettiDetective/OctoPrint-Obico/archive/master.zip"
 [ -f "$D/base/printerProfiles/_default.profile" ] ||
   install -o "$UTENTE" -g "$UTENTE" -m 644 "$F/srv-dati/octoprint/_default.profile" "$D/base/printerProfiles/_default.profile"
 if ! sudo -u "$UTENTE" "$D/venv/bin/octoprint" --basedir "$D/base" user list 2>/dev/null | grep -q 'name:'; then

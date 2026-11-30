@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pagina di stato del ponte sullo schermino 3,5" (console tty1, 48x16 caratteri).
+# Pagina di stato del ponte sullo schermino 3,5" (console tty1, 40x13 caratteri).
 # Lo lancia ponte-schermo.service; si aggiorna ogni 2 secondi.
 # Lo schermo diventa nero fra SCHERMO_SPENTO_DALLE e SCHERMO_SPENTO_ALLE e, se
 # SCHERMO_ACCESO_PER e' sopra 0, quando per quei secondi non cambia niente (online/offline,
@@ -21,42 +21,26 @@ SCHERMO_SPENTO_DALLE=""
 SCHERMO_SPENTO_ALLE=""
 VPN_CONTROLLI=""     # "server=10.66.0.1 casa=10.66.0.5": nome=indirizzo da pingare
 STATO_VPN=/run/ponte-schermo-vpn
-VELOCITA_OGNI=3600                    # secondi fra due prove di velocita' (0 = mai)
-VELOCITA_RETE=ponte-wifi              # solo su questa connessione: l'hotspot di riserva si paga a consumo
-VELOCITA_ESITO=/run/ponte-schermo-velocita
-VELOCITA_NO=/run/octoprint-stampa/in-corso   # in stampa no: la prova satura la USB su cui sta la stampante
 [ -f /etc/ponte/schermo.conf ] && . /etc/ponte/schermo.conf
 [ -f /etc/ponte/rete.conf ] && . /etc/ponte/rete.conf
 
-for f in Uni2-TerminusBold20x10 Lat15-TerminusBold20x10 Uni2-Terminus20x10; do
+for f in Uni2-TerminusBold24x12 Lat15-TerminusBold24x12 Uni2-Terminus24x12; do
   [ -f /usr/share/consolefonts/$f.psf.gz ] && setfont /usr/share/consolefonts/$f.psf.gz 2>/dev/null && break
 done
-printf '\e[13]\e[?25l\e[2J'   # console risvegliata, niente cursore, schermo pulito
+printf '\e[13]\e[?25l\e[?7l\e[2J'   # console risvegliata, niente cursore ne' a capo automatico, schermo pulito
 
 # Solo colori chiari e in grassetto: lo schermo si legge da lontano e il grigio della console non si vede.
 V=$'\e[1;92m'; R=$'\e[1;91m'; G=$'\e[1;93m'; A=$'\e[1;96m'; B=$'\e[1m'; N=$'\e[0;1;97m'
 
 byte() { cat /sys/class/net/$1/statistics/$2_bytes 2>/dev/null || echo 0; }
 
-# 1234567 byte/s -> "9.9 Mbit/s"
+# 1234567 byte in PASSO secondi -> "4.9 Mb" (al secondo)
 velocita() {
   awk -v b="$1" -v s="$PASSO" 'BEGIN { x = b * 8 / s;
-    if (x >= 1e6) printf "%.1f Mbit/s", x / 1e6; else printf "%.0f kbit/s", x / 1e3 }'
+    if (x >= 1e6) printf "%.1f Mb", x / 1e6; else printf "%.0f kb", x / 1e3 }'
 }
 
 riga() { printf '%s%s\e[K\n' "$N" "$1"; }
-
-# Byte al secondo -> Mbit/s ("23", "5.6")
-mbit() { awk -v b="$1" 'BEGIN { x = b * 8 / 1e6; if (x >= 10) printf "%.0f", x; else printf "%.1f", x }'; }
-
-# Prova di velocita' (10 MB in download, 4 MB in upload): scrive "down up ora" solo se riescono entrambe.
-prova_velocita() {
-  local d u
-  d=$(curl -sf -m 30 -o /dev/null -w '%{speed_download}' 'https://speed.cloudflare.com/__down?bytes=10000000') || return
-  u=$(head -c 4000000 /dev/zero | curl -sf -m 30 -o /dev/null -w '%{speed_upload}' --data-binary @- \
-    https://speed.cloudflare.com/__up) || return
-  echo "$(mbit "$d") $(mbit "$u") $(date +%H:%M)" > $VELOCITA_ESITO.tmp && mv $VELOCITA_ESITO.tmp $VELOCITA_ESITO
-}
 
 # "23:00" -> 2300; la fascia puo' passare la mezzanotte (23:00-07:30).
 notte() {
@@ -71,8 +55,6 @@ acceso_fino=$((SECONDS + SCHERMO_ACCESO_PER))
 nero=0
 giro=0
 rm -rf $STATO_VPN; mkdir -p $STATO_VPN
-prossima_velocita=0
-in_rete=""
 while true; do
   sleep $PASSO
   # La VPN si prova ogni 30 secondi, in background: un ping senza risposta non ferma lo schermo.
@@ -81,12 +63,6 @@ while true; do
       { ping -c1 -W5 "${c#*=}" >/dev/null 2>&1 && echo ok || echo no; } > "$STATO_VPN/${c%%=*}.tmp" \
         && mv "$STATO_VPN/${c%%=*}.tmp" "$STATO_VPN/${c%%=*}" &
     done
-  fi
-  # Velocita': anch'essa in background. Se non e' il momento adatto si riprova al giro dopo.
-  if [ "$VELOCITA_OGNI" -gt 0 ] && [ $SECONDS -ge $prossima_velocita ] && [ "$in_rete" = online ] \
-     && [ ! -e $VELOCITA_NO ] && [ "$(nmcli -g GENERAL.CONNECTION dev show $WAN 2>/dev/null)" = "$VELOCITA_RETE" ]; then
-    prova_velocita &
-    prossima_velocita=$((SECONDS + VELOCITA_OGNI))
   fi
   errore=0   # un guasto tiene acceso lo schermo anche di notte
   rx1=$(byte $WAN rx); tx1=$(byte $WAN tx)
@@ -181,29 +157,22 @@ while true; do
 
   {
     printf '%s\e[H' "$N"
-    riga "${A}${B} PONTE WIFI${N}                   $(date '+%d/%m %H:%M')"
-    riga "${A}------------------------------------------------${N}"
+    riga "${A}${B} PONTE WIFI${N}                 $(date '+%d/%m %H:%M')"
+    riga "${A}----------------------------------------${N}"
     riga " Internet  $inet"
     riga " WiFi      $wifi"
     riga " Traffico  down ${B}$down${N}  up ${B}$up${N}"
-    if read -r vd vu vora 2>/dev/null < $VELOCITA_ESITO; then
-      riga " Velocita  down ${B}$vd${N} up ${B}$vu${N} Mbit $vora"
-    elif [ -e $VELOCITA_NO ]; then
-      riga " Velocita  prova dopo la stampa"
-    else
-      riga " Velocita  ..."
-    fi
     if [ -n "$VPN_CONTROLLI" ]; then riga " VPN       $vpn"; else riga ""; fi
-    riga "${A}------------------------------------------------${N}"
+    riga "${A}----------------------------------------${N}"
     parola=dispositivi; [ "$tot" = 1 ] && parola=dispositivo
     if [ -n "$AP" ]; then
-      riga " Connessi  ${B}$tot $parola${N}  (cavo $disp, WiFi $napp)"
+      riga " Connessi  ${B}$tot${N}  (cavo $disp, WiFi $napp)"
       riga " LAN       10.42.0.1  $lan$apriga"
     else
       riga " Switch    ${B}$disp $parola${N}  $lan"
       riga " LAN       10.42.0.1"
     fi
-    riga "${A}------------------------------------------------${N}"
+    riga "${A}----------------------------------------${N}"
     riga " CPU       ${tcol}${temp} C${N}  carico $carico  RAM ${ram}%"
     riga " Acceso da $acceso"
     printf '%s Alimentaz %s\e[K\e[J' "$N" "$alim"

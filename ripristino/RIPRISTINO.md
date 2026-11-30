@@ -107,6 +107,9 @@ Avvisi della stampa e spegnimento a fine stampa (`stampante-guardia`): scrivi `/
 `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` e `PRESA` (indirizzo `http://...local` della presa Shelly della stampante), poi
 `python -B /srv/dati/stato/stampante-guardia.py --prova` con il python del venv di OctoPrint.
 
+Rilevamento stampe fallite (plugin Obico, installato da `ricrea.sh`): in OctoPrint, impostazioni di Obico, indica il proprio server
+Obico, disattiva lo streaming video (il Pi 3 manda solo le foto) e collega la stampante col codice dato dal server.
+
 ## 6. Reti di riserva (facoltativo)
 
 L'hotspot del telefono (priorita' 50) e' un profilo aggiunto a mano con `strumenti/aggiungi-rete.sh` (vedi `README.md`, "Aggiungere una rete"); non sta in `ponte.conf`.

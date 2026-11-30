@@ -1,0 +1,14 @@
+[Unit]
+Description=Avvisi Telegram della stampa e spegnimento a fine stampa
+After=network.target octoprint.service
+ConditionPathIsMountPoint=/srv/dati
+
+[Service]
+User=pi
+Group=pi
+ExecStart=/srv/dati/octoprint/venv/bin/python -B /srv/dati/stato/stampante-guardia.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

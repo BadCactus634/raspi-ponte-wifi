@@ -28,8 +28,9 @@ WiFi con captive portal  )))  wlwan (chiavetta) [Raspberry Pi, NAT] eth0 ---- sw
   volta che il WiFi si riconnette, controlla di essere online e, se non lo è, rifà
   il login come farebbe un browser.
 - **Schermino di stato** su un display SPI da 3,5" (480x320, ILI9486): internet,
-  segnale WiFi, IP, velocità di download e upload, stato della VPN, traffico totale,
-  dispositivi sullo switch, temperatura, RAM, SD, uptime, sottotensione. È uno script
+  segnale WiFi, traffico del momento, velocità della linea (prova ogni ora verso
+  speed.cloudflare.com, 14 MB; non durante una stampa né sull'hotspot di riserva), stato della
+  VPN, dispositivi collegati, temperatura, RAM, uptime, sottotensione. È uno script
   bash che scrive sulla console: niente da installare. È sempre acceso, tranne nella
   fascia `SCHERMO_SPENTO_DALLE`-`SCHERMO_SPENTO_ALLE` (per esempio 23:00-07:30) in cui
   diventa nero; con `SCHERMO_ACCESO_PER` sopra 0 si spegne anche dopo quei secondi

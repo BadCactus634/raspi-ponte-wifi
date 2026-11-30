@@ -25,6 +25,7 @@ install -m 644 "$F/etc/systemd/system/octoprint.service" /etc/systemd/system/oct
 install -m 644 "$F/etc/systemd/system/enjoybuds-vita.service" /etc/systemd/system/enjoybuds-vita.service
 install -m 644 "$F/etc/systemd/system/wlap-powersave.service" /etc/systemd/system/wlap-powersave.service
 install -m 644 "$F/etc/systemd/system/webcam.service" /etc/systemd/system/webcam.service
+install -m 644 "$F/etc/systemd/system/stampante-guardia.service" /etc/systemd/system/stampante-guardia.service
 install -d /etc/systemd/system/systemd-remount-fs.service.d
 install -m 644 "$F/etc/systemd/system/systemd-remount-fs.service.d/override.conf" \
   /etc/systemd/system/systemd-remount-fs.service.d/override.conf
@@ -33,6 +34,7 @@ systemctl daemon-reload
 echo "== Battito verso Kuma"
 install -d -o "$UTENTE" -g root -m 755 /srv/dati/stato
 install -o "$UTENTE" -g "$UTENTE" -m 755 "$F/srv-dati/vita.sh" /srv/dati/stato/vita.sh
+install -o "$UTENTE" -g "$UTENTE" -m 644 "$F/srv-dati/stampante-guardia.py" /srv/dati/stato/stampante-guardia.py
 if [ ! -f /srv/dati/stato/kuma_push.env ]; then
   install -o "$UTENTE" -g "$UTENTE" -m 600 "$F/srv-dati/kuma_push.env.example" /srv/dati/stato/kuma_push.env
   echo "ATTENZIONE: scrivi l'URL vero in /srv/dati/stato/kuma_push.env (segnaposto messo)"
@@ -58,7 +60,7 @@ if ! sudo -u "$UTENTE" "$D/venv/bin/octoprint" --basedir "$D/base" user list 2>/
 fi
 
 echo "== Abilitazione"
-systemctl enable octoprint.service enjoybuds-vita.service wlap-powersave.service webcam.service
+systemctl enable octoprint.service enjoybuds-vita.service wlap-powersave.service webcam.service stampante-guardia.service
 echo
 echo "Fatto. Controlli: systemctl is-enabled octoprint enjoybuds-vita ponte-ap; poi riavvia e segui RIPRISTINO.md, passo 7."
 echo "Collegamento stampante a mano (autoconnect spento apposta): vedi RIPRISTINO.md."

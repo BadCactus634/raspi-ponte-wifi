@@ -103,6 +103,10 @@ OctoPrint ascolta sulla porta 5000 di LAN (10.42.0.1), AP (10.42.1.1) e VPN; l'u
 
 Webcam in OctoPrint (Impostazioni > Classic Webcam): stream `http://10.77.0.3:8080/stream`, snapshot `http://127.0.0.1:8080/snapshot`, formato 4:3.
 
+Avvisi della stampa e spegnimento a fine stampa (`stampante-guardia`): scrivi `/srv/dati/stato/telegram.env` (600, utente `pi`) con
+`TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` e `PRESA` (indirizzo `http://...local` della presa Shelly della stampante), poi
+`python -B /srv/dati/stato/stampante-guardia.py --prova` con il python del venv di OctoPrint.
+
 ## 6. Reti di riserva (facoltativo)
 
 L'hotspot del telefono (priorita' 50) e' un profilo aggiunto a mano con `strumenti/aggiungi-rete.sh` (vedi `README.md`, "Aggiungere una rete"); non sta in `ponte.conf`.

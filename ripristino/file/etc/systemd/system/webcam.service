@@ -1,0 +1,20 @@
+[Unit]
+Description=Webcam della stampante (ustreamer, porta 8080)
+After=network.target
+
+[Service]
+User=pi
+Group=pi
+SupplementaryGroups=video
+# Come OctoPrint: non raggiungibile dalla rete dello studentato (wlwan). Prima di ascoltare.
+ExecStartPre=+/bin/sh -c 'nft delete table inet webcam 2>/dev/null; nft add table inet webcam; nft "add chain inet webcam input { type filter hook input priority 0; policy accept; }"; nft add rule inet webcam input iifname wlwan tcp dport 8080 drop'
+# device-timeout: il primo fotogramma arriva dopo piu' di 1 s (predefinito) e la cattura ripartiva all'infinito.
+# 5 fps e slowdown: la codifica e' su CPU e la stessa USB porta la seriale della stampante.
+ExecStart=/usr/bin/ustreamer --device=/dev/v4l/by-id/usb-Trust_Webcam_Trust_Webcam_20131107-video-index0 --format=YUYV --resolution=640x480 --desired-fps=5 --device-timeout=8 --slowdown --host=0.0.0.0 --port=8080
+ExecStopPost=+/bin/sh -c 'nft delete table inet webcam 2>/dev/null; true'
+Nice=10
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

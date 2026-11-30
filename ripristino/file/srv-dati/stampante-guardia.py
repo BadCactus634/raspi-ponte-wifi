@@ -17,6 +17,7 @@ ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "telegram.env")
 OGNI = 15             # secondi
 TEMP_SICURA = 50.0    # sotto: si puo' togliere corrente
 ATTESA_MAX = 3600     # oltre: si rinuncia a spegnere e si avvisa
+SPENTA = "Stampante spenta."   # senza foto: a stampante spenta non dice niente
 OCCUPATA = ("Printing", "Paus", "Cancel", "Finishing", "Resuming", "Starting")
 
 
@@ -84,10 +85,12 @@ def manda(testo):
     base = f"https://api.telegram.org/bot{env['TELEGRAM_TOKEN']}/"
     chat = env["TELEGRAM_CHAT_ID"]
     foto = None
+    con_foto = testo != SPENTA
     try:
-        r = requests.get(SCATTO, timeout=15)
-        if r.ok and r.headers.get("X-UStreamer-Online") != "false":
-            foto = r.content
+        if con_foto:
+            r = requests.get(SCATTO, timeout=15)
+            if r.ok and r.headers.get("X-UStreamer-Online") != "false":
+                foto = r.content
     except requests.RequestException:
         pass
     try:
@@ -95,8 +98,8 @@ def manda(testo):
             r = requests.post(base + "sendPhoto", data={"chat_id": chat, "caption": testo},
                               files={"photo": ("stampante.jpg", foto)}, timeout=60)
         else:
-            r = requests.post(base + "sendMessage", data={"chat_id": chat, "text": testo + "\n(foto non disponibile)"},
-                              timeout=30)
+            nota = "\n(foto non disponibile)" if con_foto else ""
+            r = requests.post(base + "sendMessage", data={"chat_id": chat, "text": testo + nota}, timeout=30)
         if not r.ok:
             print("Telegram ha risposto", r.status_code, flush=True)
         return r.ok
@@ -151,7 +154,7 @@ def main():
                 except requests.RequestException:
                     ok = False
                 if ok:
-                    coda.append("Stampante spenta.")
+                    coda.append(SPENTA)
                     finita_alle = None
                     print("presa spenta", flush=True)
             elif azione == "rinuncia":

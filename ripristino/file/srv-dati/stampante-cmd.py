@@ -4,7 +4,7 @@
 Lo chiama una chiave SSH che puo' eseguire SOLO questo programma (authorized_keys: restrict,command="..."): il comando
 richiesto arriva in SSH_ORIGINAL_COMMAND. Ogni azione ricontrolla lo stato qui, non dove si preme il pulsante.
 
-  stato | foto | file | pausa | riprendi | annulla | accendi | spegni | stampa <nome file>
+  stato | foto | file | pausa | riprendi | annulla | accendi | spegni | lascia | stampa <nome file>
   --autotest   controlla la logica senza toccare niente
 
 Uscita 0 = fatto (testo, JSON per `file`, immagine per `foto`); 1 = rifiutato o fallito, col motivo.
@@ -21,6 +21,7 @@ ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "telegram.env")  
 TEMP_SICURA = 50.0       # sopra: la ventola dell'hotend deve restare accesa
 WATT_ALIMENTATA = 2.0
 WATT_SCALDA = 40.0
+LASCIA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lascia-accesa")   # lo legge stampante-guardia.py
 OCCUPATA = ("Printing", "Paus", "Cancel", "Finishing", "Resuming", "Starting", "Transfer")
 
 
@@ -104,6 +105,17 @@ def ordina(s, percorso, dati):
         raise Rifiuto(f"OctoPrint ha risposto {r.status_code}.")
 
 
+def pallino(stato):
+    """Colore a colpo d'occhio."""
+    if stato is None or stato.startswith(("Offline", "Closed")):
+        return "⚫"
+    if stato.startswith("Error"):
+        return "🔴"
+    if stato.startswith("Paus"):
+        return "🟡"
+    return "🔵" if occupata(stato) else "🟢"
+
+
 def testo_stato(s):
     stato, temp, job = leggi(s)
     righe = []
@@ -112,7 +124,7 @@ def testo_stato(s):
         righe.append(f"Presa: {'accesa' if p['output'] else 'spenta'} ({p.get('apower', 0):.0f} W)")
     except Exception:
         righe.append("Presa: non raggiungibile")
-    righe.append(f"Stampante: {stato or 'OctoPrint non risponde'}")
+    righe.append(f"{pallino(stato)} Stampante: {stato or 'OctoPrint non risponde'}")
     if temp:
         righe.append(f"Ugello {temp.get('tool0', {}).get('actual', 0):.0f} / piatto "
                      f"{temp.get('bed', {}).get('actual', 0):.0f} gradi")
@@ -145,20 +157,20 @@ def accendi(s):
                 break
     if stato != "Operational" and not occupata(stato or ""):
         raise Rifiuto(f"Presa accesa, stampante «{stato}».")
-    return f"Stampante accesa ({stato})."
+    return f"🟢 Stampante accesa ({stato})."
 
 
 def spegni(s):
     p = presa("Switch.GetStatus?id=0")
     if not p["output"]:
-        return "La presa era gia' spenta."
+        return "⚫ La presa era gia' spenta."
     stato, temp, _ = leggi(s)
     motivo = blocco("spegni", stato, temp.get("tool0", {}).get("actual"), p.get("apower", 0.0))
     if motivo:
         raise Rifiuto("Non spengo. " + motivo)
     ordina(s, "/api/connection", {"command": "disconnect"})  # evita "Offline after error"
     presa("Switch.Set?id=0&on=false")
-    return "Stampante spenta."
+    return "⚫ Stampante spenta."
 
 
 def esegui(comando, s):
@@ -171,6 +183,9 @@ def esegui(comando, s):
         return accendi(s)
     if nome == "spegni":
         return spegni(s)
+    if nome == "lascia":
+        open(LASCIA, "w").close()
+        return "🟢 Alla fine della stampa la lascio accesa."
     if nome not in ("pausa", "riprendi", "annulla", "stampa"):
         raise Rifiuto("Comando sconosciuto.")
     motivo = blocco(nome, leggi(s)[0])
@@ -181,12 +196,12 @@ def esegui(comando, s):
             raise Rifiuto("File non trovato fra gli ultimi caricati.")
         from urllib.parse import quote
         ordina(s, "/api/files/local/" + quote(arg), {"command": "select", "print": True})
-        return f"Stampa avviata: {arg}"
+        return f"🔵 Stampa avviata: {arg}"
     if nome == "annulla":
         ordina(s, "/api/job", {"command": "cancel"})
-        return "Stampa annullata."
+        return "⛔ Stampa annullata."
     ordina(s, "/api/job", {"command": "pause", "action": "pause" if nome == "pausa" else "resume"})
-    return "Stampa in pausa." if nome == "pausa" else "Stampa ripresa (prima riscalda l'ugello)."
+    return "🟡 Stampa in pausa." if nome == "pausa" else "🔵 Stampa ripresa (prima riscalda l'ugello)."
 
 
 def autotest():
@@ -211,6 +226,7 @@ def autotest():
         except Rifiuto:
             continue
         raise AssertionError(cattivo)
+    assert [pallino(x) for x in (None, "Error", "Paused", "Printing", "Operational")] == list("⚫🔴🟡🔵🟢")
     print("autotest ok")
 
 

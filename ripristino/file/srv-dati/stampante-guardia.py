@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Gira sul Pi del ponte: avvisa su Telegram (con foto) di pausa, fine, annullamento ed errore della stampa,
-e a stampa finita bene spegne la presa Shelly quando l'ugello e' freddo. Non dipende da nessun PC.
+"""Gira sul Pi del ponte: avvisa su Telegram (con foto) di riaccensione, pausa, fine, annullamento ed errore della stampa,
+e a stampa finita bene, passato il tempo per premere "Lascia accesa" e con l'ugello freddo, spegne la presa Shelly.
+Non dipende da nessun PC.
 
 In telegram.env accanto allo script: TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, PRESA (es. http://shellyplugmg3-xxxx.local).
 La chiave API si legge da OctoPrint.
@@ -16,12 +17,16 @@ CONFIG_OCTO = "/srv/dati/octoprint/base/config.yaml"
 ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "telegram.env")
 OGNI = 15             # secondi
 TEMP_SICURA = 50.0    # sotto: si puo' togliere corrente
+ATTESA_SCELTA = 900   # dopo la fine: tempo per premere "Lascia accesa"
+# Lo scrive stampante-cmd.py (comando `lascia`); vale per una sola fine di stampa.
+LASCIA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lascia-accesa")
 ATTESA_MAX = 3600     # oltre: si rinuncia a spegnere e si avvisa
-SPENTA = "Stampante spenta."   # senza foto: a stampante spenta non dice niente
+SPENTA = "⚫ Stampante spenta."   # senza foto: a stampante spenta non dice niente
 # Pulsanti dell'avviso di pausa: li riceve il bot di casa (modulo stampante.py), che chiede conferma.
 PULSANTI = {"inline_keyboard": [[{"text": "Riprendi", "callback_data": "st:riprendi"},
                                  {"text": "Annulla stampa", "callback_data": "st:annulla"},
                                  {"text": "Foto nuova", "callback_data": "st:foto"}]]}
+PULSANTI_FINE = {"inline_keyboard": [[{"text": "Lascia accesa", "callback_data": "st:lascia"}]]}
 OCCUPATA = ("Printing", "Paus", "Cancel", "Finishing", "Resuming", "Starting")
 
 
@@ -42,13 +47,26 @@ def evento(prima, ora, completamento):
     return None
 
 
-def spegnimento(stato, ugello, target_ugello, target_piatto, trascorsi):
+def riaccesa(prima, ora):
+    """La presa e' passata da spenta ad accesa (None = non letta)."""
+    return prima is False and ora is True
+
+
+def presa_accesa():
+    import requests
+    try:
+        return requests.get(leggi_env()["PRESA"] + "/rpc/Switch.GetStatus?id=0", timeout=10).json()["output"]
+    except (requests.RequestException, ValueError, KeyError):
+        return None
+
+
+def spegnimento(stato, ugello, target_ugello, target_piatto, trascorsi, lascia=False):
     """Dopo una stampa finita: 'spegni', 'aspetta', 'lascia' (la sta usando qualcuno) o 'rinuncia'."""
-    if occupata(stato) or target_ugello or target_piatto:
+    if lascia or occupata(stato) or target_ugello or target_piatto:
         return "lascia"
     if trascorsi > ATTESA_MAX:
         return "rinuncia"
-    if stato == "Operational" and ugello is not None and ugello < TEMP_SICURA:
+    if trascorsi >= ATTESA_SCELTA and stato == "Operational" and ugello is not None and ugello < TEMP_SICURA:
         return "spegni"
     return "aspetta"
 
@@ -65,11 +83,15 @@ def autotest():
     assert evento(None, "Operational", 100) is None
     assert evento("Paused", "Printing", 40) is None
     assert spegnimento("Operational", 120, 0, 0, 60) == "aspetta"
-    assert spegnimento("Operational", 45, 0, 0, 600) == "spegni"
+    assert spegnimento("Operational", 45, 0, 0, 600) == "aspetta"
+    assert spegnimento("Operational", 45, 0, 0, ATTESA_SCELTA) == "spegni"
+    assert spegnimento("Operational", 45, 0, 0, ATTESA_SCELTA, True) == "lascia"
     assert spegnimento("Operational", 45, 215, 0, 600) == "lascia"
     assert spegnimento("Printing", 45, 0, 0, 600) == "lascia"
     assert spegnimento("Operational", None, 0, 0, 600) == "aspetta"
     assert spegnimento("Operational", 80, 0, 0, ATTESA_MAX + 1) == "rinuncia"
+    assert riaccesa(False, True) and not riaccesa(None, True) and not riaccesa(True, True)
+    assert not riaccesa(False, None)
     print("autotest ok")
 
 
@@ -98,7 +120,8 @@ def manda(testo):
                 foto = r.content
     except requests.RequestException:
         pass
-    extra = {"reply_markup": json.dumps(PULSANTI)} if testo.startswith("⏸") else {}
+    tasti = PULSANTI if testo.startswith("⏸") else PULSANTI_FINE if testo.startswith("✅") else None
+    extra = {"reply_markup": json.dumps(tasti)} if tasti else {}
     try:
         if foto:
             r = requests.post(base + "sendPhoto", data={"chat_id": chat, "caption": testo, **extra},
@@ -125,7 +148,13 @@ def main():
     s = requests.Session()
     s.headers["X-Api-Key"] = chiave_api()
     prima, nome, coda, finita_alle = None, "", [], None
+    alimentata = None
     while True:
+        ora = presa_accesa()
+        if riaccesa(alimentata, ora):
+            coda.append("🟢 Stampante riaccesa.")
+            print("presa riaccesa", flush=True)
+        alimentata = alimentata if ora is None else ora
         try:
             j = s.get(OCTO + "/api/job", timeout=15).json()
             stato = j["state"]
@@ -140,12 +169,15 @@ def main():
         if e == "pausa":
             coda.append(f"⏸ Stampa in PAUSA al {fatto or 0:.0f}%: {nome}\nControlla la foto, poi riprendi o annulla.")
         elif e == "finita":
-            coda.append(f"Stampa finita: {nome}\nSpengo la stampante quando l'ugello scende sotto {TEMP_SICURA:.0f} gradi.")
+            if os.path.exists(LASCIA):
+                coda.append(f"✅ Stampa finita: {nome}\nLa lascio accesa, come hai chiesto.")
+            else:
+                coda.append(f"✅ Stampa finita: {nome}\nSpengo fra {ATTESA_SCELTA // 60} minuti, a ugello freddo.")
             finita_alle = time.time()
         elif e == "annullata":
-            coda.append(f"Stampa annullata: {nome}\nLa stampante resta accesa.")
+            coda.append(f"⛔ Stampa annullata: {nome}\nLa stampante resta accesa.")
         elif e == "errore":
-            coda.append(f"🔔 Stampa interrotta per un errore ({stato}): {nome}\nControlla la stampante.")
+            coda.append(f"🔴 Stampa interrotta per un errore ({stato}): {nome}\nControlla la stampante.")
         if e:
             print("evento:", e, nome, flush=True)
         prima = stato
@@ -153,7 +185,7 @@ def main():
         if finita_alle:
             ugello = temp.get("tool0", {})
             azione = spegnimento(stato, ugello.get("actual"), ugello.get("target"),
-                                 temp.get("bed", {}).get("target"), time.time() - finita_alle)
+                                 temp.get("bed", {}).get("target"), time.time() - finita_alle, os.path.exists(LASCIA))
             if azione == "spegni":
                 try:
                     ok = spegni(s)
@@ -164,10 +196,13 @@ def main():
                     finita_alle = None
                     print("presa spenta", flush=True)
             elif azione == "rinuncia":
-                coda.append("🔔 Non sono riuscito a spegnere la stampante dopo la stampa: controllala.")
+                coda.append("🔴 Non sono riuscito a spegnere la stampante dopo la stampa: controllala.")
                 finita_alle = None
             elif azione == "lascia":
                 finita_alle = None
+                if os.path.exists(LASCIA):
+                    os.remove(LASCIA)  # consumato
+                    print("lasciata accesa", flush=True)
 
         while coda and manda(coda[0]):
             coda.pop(0)

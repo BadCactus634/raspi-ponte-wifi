@@ -4,7 +4,7 @@
 Lo chiama una chiave SSH che puo' eseguire SOLO questo programma (authorized_keys: restrict,command="..."): il comando
 richiesto arriva in SSH_ORIGINAL_COMMAND. Ogni azione ricontrolla lo stato qui, non dove si preme il pulsante.
 
-  stato | foto | file | pausa | riprendi | annulla | accendi | spegni | lascia | stampa <nome file>
+  stato | foto | file | pausa | riprendi | annulla | accendi | spegni | lascia | spegni_dopo | stampa <nome file>
   --autotest   controlla la logica senza toccare niente
 
 Uscita 0 = fatto (testo, JSON per `file`, immagine per `foto`); 1 = rifiutato o fallito, col motivo.
@@ -128,6 +128,7 @@ def testo_stato(s):
     if temp:
         righe.append(f"Ugello {temp.get('tool0', {}).get('actual', 0):.0f} / piatto "
                      f"{temp.get('bed', {}).get('actual', 0):.0f} gradi")
+    righe.append("A fine stampa: " + ("resta accesa" if os.path.exists(LASCIA) else "si spegne"))
     if stato and occupata(stato):
         prog = job.get("progress") or {}
         righe.append(f"File: {job['job']['file']['name']}")
@@ -173,6 +174,16 @@ def spegni(s):
     return "⚫ Stampante spenta."
 
 
+def spegni_dopo(s):
+    """Annulla "lascia accesa"; a stampante ferma spegne subito (coi controlli di spegni)."""
+    if os.path.exists(LASCIA):
+        os.remove(LASCIA)
+    stato = leggi(s)[0]
+    if stato and occupata(stato):
+        return "⚫ Alla fine della stampa la spengo."
+    return spegni(s)
+
+
 def esegui(comando, s):
     nome, _, arg = comando.strip().partition(" ")
     if nome == "stato":
@@ -186,6 +197,8 @@ def esegui(comando, s):
     if nome == "lascia":
         open(LASCIA, "w").close()
         return "🟢 Alla fine della stampa la lascio accesa."
+    if nome == "spegni_dopo":
+        return spegni_dopo(s)
     if nome not in ("pausa", "riprendi", "annulla", "stampa"):
         raise Rifiuto("Comando sconosciuto.")
     motivo = blocco(nome, leggi(s)[0])

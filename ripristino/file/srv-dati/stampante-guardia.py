@@ -26,7 +26,8 @@ SPENTA = "⚫ Stampante spenta."   # senza foto: a stampante spenta non dice nie
 PULSANTI = {"inline_keyboard": [[{"text": "Riprendi", "callback_data": "st:riprendi"},
                                  {"text": "Annulla stampa", "callback_data": "st:annulla"},
                                  {"text": "Foto nuova", "callback_data": "st:foto"}]]}
-PULSANTI_FINE = {"inline_keyboard": [[{"text": "Lascia accesa", "callback_data": "st:lascia"}]]}
+PULSANTI_FINE = {"inline_keyboard": [[{"text": "Lascia accesa", "callback_data": "st:lascia"},
+                                      {"text": "Spegni", "callback_data": "st:spegni_dopo"}]]}
 OCCUPATA = ("Printing", "Paus", "Cancel", "Finishing", "Resuming", "Starting")
 
 

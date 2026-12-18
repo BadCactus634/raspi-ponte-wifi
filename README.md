@@ -363,5 +363,5 @@ sudo cat /dev/fb0 > schermo.raw         # "foto" dello schermino (RGB565, 480x32
 
 ## Licenza
 
-Uso non commerciale, licenza [PolyForm Noncommercial 1.0.0](LICENSE): vietato venderlo o usarlo in prodotti commerciali senza permesso scritto dell'autore (prima del 18 dicembre 2026 era MIT). L'overlay `tft35a.dtbo` è di [goodtft/LCD-show](https://github.com/goodtft/LCD-show)
+Uso non commerciale, licenza [PolyForm Noncommercial 1.0.0](LICENSE): vietato venderlo o usarlo in prodotti commerciali senza permesso scritto dell'autore. L'overlay `tft35a.dtbo` è di [goodtft/LCD-show](https://github.com/goodtft/LCD-show)
 e non è incluso.

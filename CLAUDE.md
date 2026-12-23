@@ -1,3 +1,3 @@
 # raspi-ponte-wifi: project notes
 
-Everything in this repository is in English. Current status is in `STATO.md`.
+Documentation and commits are in English. Code comments, UI strings, script names and configuration keys that are in Italian stay as they are. Current status is in `STATO.md`.

@@ -266,7 +266,7 @@ sees the difference and disconnects right after 3/4, showing the network as "sav
 "wrong password". With PMF on, instead, the chip refuses the keys themselves
 ("key setting validation failed").
 
-The screen counts wired and WiFi devices together and shows "AP down" in red on the LAN line.
+The screen counts wired and WiFi devices together (`Connessi 4 dispositivi (cavo 3, WiFi 1)`, 4 devices: 3 wired, 1 WiFi) and shows "AP down" in red on the LAN line.
 The guard watches the client interface only: if the AP crashes, `ponte-ap.service` restarts
 by itself.
 
@@ -303,7 +303,7 @@ You can save others: a phone hotspot, another home network. They are NetworkMana
 - on the main network, before switching, a portal login runs (at 10 s);
 - no frantic loops: one switch at a time, at least 10 s between attempts, and if no network has
   internet it keeps rotating every 30 s with a single log message every 5 minutes;
-- after each switch the `wg-ponte` VPN restarts; NAT and DHCP on the switch and the AP do not change;
+- after each switch the `wg-ponte` VPN restarts; NAT and DHCP on the switch and the AP do not change (they are bound to the client interface, not to the network);
 - the log is in the journal (`journalctl -t ponte-reti`) and, at most every half hour, in
   `/var/log/ponte-guardia.log` on the real SD card.
 

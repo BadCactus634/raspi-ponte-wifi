@@ -9,7 +9,7 @@ QUI="$(cd "$(dirname "$0")" && pwd)"
 F="$QUI/file"
 [ "$(id -u)" -eq 0 ] || { echo "Lancialo con sudo"; exit 1; }
 [ -d "$F" ] || { echo "Manca $F"; exit 1; }
-mountpoint -q /srv/dati || { echo "/srv/dati non e' montata: crea la partizione dati (RIPRISTINO.md, passo 4) e controlla l'fstab"; exit 1; }
+mountpoint -q /srv/dati || { echo "/srv/dati non e' montata: crea la partizione dati (RIPRISTINO.md, passo 3) e controlla l'fstab"; exit 1; }
 UTENTE=${UTENTE:-pi}
 OCTO_VER=1.11.8
 

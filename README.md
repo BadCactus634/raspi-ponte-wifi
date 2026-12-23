@@ -1,367 +1,376 @@
 # raspi-ponte-wifi
 
-Un Raspberry Pi 3 che trasforma una rete WiFi con **captive portal** in una presa
-Ethernet da collegare a uno switch, con NAT. Pensato per reti tipo studentato, hotel
-o campus, dove ci si autentica da una pagina web (qui un **Cisco ISE guest portal**)
-e ogni dispositivo conta: dietro al Pi puoi collegare tutto quello che vuoi, e il
-portale vede un dispositivo solo.
+A Raspberry Pi 3 that turns a WiFi network with a **captive portal** into an Ethernet
+socket you can plug into a switch, with NAT. Meant for networks such as student halls,
+hotels or campuses, where you sign in on a web page (here a **Cisco ISE guest portal**)
+and every device counts: you can connect anything behind the Pi, and the portal sees
+a single device.
+
+The script names, configuration keys and on screen messages are in Italian ("ponte" means bridge).
 
 ```
-WiFi con captive portal  )))  wlan0 [Raspberry Pi, NAT] eth0 ---- switch ---- PC, console, ...
-                                                       10.42.0.1      DHCP 10.42.0.x
+WiFi with captive portal  )))  wlan0 [Raspberry Pi, NAT] eth0 ---- switch ---- PC, console, ...
+                                                         10.42.0.1      DHCP 10.42.0.x
 ```
 
-Con una chiavetta WiFi USB il Pi fa anche da access point:
+With a USB WiFi dongle the Pi is also an access point:
 
 ```
-WiFi con captive portal  )))  wlwan (chiavetta) [Raspberry Pi, NAT] eth0 ---- switch
-                                                                     wlap (chip interno) )))  telefoni, portatili
-                                                                     10.42.1.1   DHCP 10.42.1.x
+WiFi with captive portal  )))  wlwan (dongle) [Raspberry Pi, NAT] eth0 ---- switch
+                                                                  wlap (internal chip) )))  phones, laptops
+                                                                  10.42.1.1   DHCP 10.42.1.x
 ```
 
-## Cosa fa
+## What it does
 
-- **Ponte WiFi → Ethernet con NAT, DHCP e DNS**, tutto con NetworkManager in
-  modalità `shared`: niente regole iptables a mano o dnsmasq separato. Solo l'access
-  point facoltativo usa hostapd (vedi sotto il perché).
-- **Login automatico sul captive portal** (`portale-login`): ogni 2 minuti, e ogni
-  volta che il WiFi si riconnette, controlla di essere online e, se non lo è, rifà
-  il login come farebbe un browser.
-- **Schermino di stato** su un display SPI da 3,5" (480x320, ILI9486): internet,
-  segnale WiFi, traffico del momento, stato della VPN, dispositivi collegati, temperatura,
-  RAM, uptime, sottotensione. Colori chiari e carattere grande, per leggerlo da lontano. È uno script
-  bash che scrive sulla console: niente da installare. È sempre acceso, tranne nella
-  fascia `SCHERMO_SPENTO_DALLE`-`SCHERMO_SPENTO_ALLE` (per esempio 23:00-07:30) in cui
-  diventa nero; con `SCHERMO_ACCESO_PER` sopra 0 si spegne anche dopo quei secondi
-  senza cambiamenti. **Con un guasto in corso resta acceso comunque**: offline, WiFi o
-  cavo scollegati, una VPN che non risponde, sottotensione, CPU a 80 °C (le voci in
-  rosso). La retroilluminazione del pannello è collegata fissa: si spengono i pixel.
-- **Access point (facoltativo)**: con una chiavetta WiFi USB la chiavetta fa il client
-  della rete e il chip interno del Pi trasmette una rete WiFi tua, con NAT e DHCP come
-  lo switch. Vedi [Access point](#access-point-con-una-chiavetta).
-- **VPN WireGuard (facoltativa)**: il Pi si collega a un server WireGuard e da lì si
-  raggiunge lo switch, anche se la rete WiFi non lascia entrare niente da fuori.
-  Vedi [VPN](#vpn).
-- **Guardia del WiFi** (`ponte-guardia`): il chip WiFi del Pi 3 ogni tanto si pianta,
-  e NetworkManager non riesce più a ricollegarsi finché non si stacca la corrente.
-  Se la scheda client (wlan0, o la chiavetta) resta senza rete (non collegata, senza IP
-  o col gateway muto) la guardia ricollega il WiFi dopo 20 s, ricarica il driver della
-  scheda (`brcmfmac`, o quello della chiavetta) dopo 60 s e riavvia il Pi
-  dopo 120 s, ma solo se è acceso da almeno 10 minuti. Internet che non va col
-  gateway raggiungibile non è un guasto del Pi, e lì la guardia non tocca niente. Prima
-  del riavvio salva i log in `/var/log/ponte-guardia.log`, sulla SD vera.
-- **Resistenza ai blackout**: watchdog hardware, log in RAM, aggiornamenti automatici
-  spenti e, alla fine, SD in sola lettura (overlay in RAM).
-- **Installazione senza mani**: si prepara la SD dal PC e al primo avvio il Pi si
-  configura da solo, poi si riavvia.
+- **WiFi to Ethernet bridge with NAT, DHCP and DNS**, all with NetworkManager in
+  `shared` mode: no hand written iptables rules or separate dnsmasq. Only the optional
+  access point uses hostapd (see below for why).
+- **Automatic captive portal login** (`portale-login`): every 2 minutes, and every
+  time WiFi reconnects, it checks that it is online and, if not, signs in again
+  as a browser would.
+- **Status screen** on a 3.5" SPI display (480x320, ILI9486): internet, WiFi signal,
+  current traffic, VPN status, connected devices, temperature, RAM, uptime,
+  undervoltage. Light colours and large type, readable from a distance. It is a bash
+  script writing to the console: nothing to install. It is always on, except between
+  `SCHERMO_SPENTO_DALLE` and `SCHERMO_SPENTO_ALLE` (for example 23:00-07:30), when it
+  goes black; with `SCHERMO_ACCESO_PER` above 0 it also turns off after that many seconds
+  without changes. **While there is a fault it stays on anyway**: offline, WiFi or
+  cable disconnected, a VPN not answering, undervoltage, CPU at 80 °C (the red entries).
+  The panel backlight is hard wired: only the pixels turn off.
+- **Access point (optional)**: with a USB WiFi dongle, the dongle is the client of the
+  network and the internal chip of the Pi broadcasts your own WiFi, with NAT and DHCP like
+  the switch. See [Access point](#access-point-with-a-usb-dongle).
+- **WireGuard VPN (optional)**: the Pi connects to a WireGuard server and from there you
+  can reach the switch, even if the WiFi network lets nothing in from outside.
+  See [VPN](#vpn).
+- **WiFi guard** (`ponte-guardia`): the WiFi chip of the Pi 3 hangs now and then, and
+  NetworkManager cannot reconnect until power is removed. If the client interface
+  (wlan0, or the dongle) stays without a network (not connected, no IP, or a silent
+  gateway) the guard reconnects WiFi after 20 s, reloads the driver (`brcmfmac`, or the
+  dongle's) after 60 s and reboots the Pi after 120 s, but only if it has been up for at
+  least 10 minutes. No internet with a reachable gateway is not a fault of the Pi, and
+  there the guard touches nothing. Before rebooting it saves the logs to
+  `/var/log/ponte-guardia.log`, on the real SD card.
+- **Power cut resilience**: hardware watchdog, logs in RAM, automatic updates off
+  and, at the end, a read only SD card (overlay in RAM).
+- **Hands free installation**: you prepare the SD card on the PC and at first boot the Pi
+  configures itself, then reboots.
 
 ## Hardware
 
-- Raspberry Pi 3 (provato su Raspberry Pi OS Lite Trixie 64 bit, 2026-10-06).
-  Il 3B ha il WiFi solo a 2,4 GHz, il 3B+ anche a 5 GHz.
-- Una microSD **buona** (SanDisk, Samsung...): con una scheda scadente i dati si
-  rovinano da soli dopo la scrittura, e il Pi lampeggia 7 volte (kernel non trovato).
-- Facoltativo: display generico "3.5inch RPi Display" 480x320, ILI9486 + touch
-  XPT2046 (clone MPI3501 / Waveshare 3.5" A). Il touch non viene usato.
+- Raspberry Pi 3 (tested on Raspberry Pi OS Lite Trixie 64 bit, 2026-10-06).
+  The 3B has 2.4 GHz WiFi only, the 3B+ also 5 GHz.
+- A **good** microSD card (SanDisk, Samsung...): with a poor one the data corrupts by
+  itself after writing, and the Pi blinks 7 times (kernel not found).
+- Optional: a generic "3.5inch RPi Display" 480x320, ILI9486 + XPT2046 touch
+  (MPI3501 / Waveshare 3.5" A clone). Touch is not used.
 
-## Il captive portal
+## The captive portal
 
-`portale-login` è scritto per il **Cisco ISE guest portal** ("Central Web Auth").
-Il flusso, ricostruito guardando le pagine:
+`portale-login` is written for the **Cisco ISE guest portal** ("Central Web Auth").
+The flow, reconstructed by looking at the pages:
 
-1. la richiesta HTTP di prova (`generate_204`) viene intercettata: risposta 200 con
-   `Location` e meta refresh verso `https://<portale>:8443/portal/gateway?...`;
-2. pagina di login (`PortalSetup.action`): un modulo `LoginSubmit.action` con i
-   campi `token`, `portal`, `user.username`, `user.password`;
-3. zero o più pagine con un solo pulsante "Continue" (`Continue.action?from=...`):
-   - `MAX_DEVICES`: l'account ha già il massimo dei dispositivi e il portale
-     **cancella quello registrato da più tempo** per fare posto al Pi (lo script
-     lo scrive nel log);
-   - `POST_ACCESS_BANNER`: il messaggio di benvenuto;
-4. pagina "Success", poi una POST AJAX a `DoCoA.action` (riautorizzazione,
-   *Change of Authorization*). **È il passo che fa partire davvero internet**:
-   senza, il portale dice "Success" ma non si naviga.
+1. the HTTP probe (`generate_204`) is intercepted: a 200 answer with `Location` and
+   meta refresh to `https://<portal>:8443/portal/gateway?...`;
+2. login page (`PortalSetup.action`): a `LoginSubmit.action` form with the fields
+   `token`, `portal`, `user.username`, `user.password`;
+3. zero or more pages with a single "Continue" button (`Continue.action?from=...`):
+   - `MAX_DEVICES`: the account already has the maximum number of devices and the portal
+     **deletes the one registered the longest ago** to make room for the Pi (the script
+     logs it);
+   - `POST_ACCESS_BANNER`: the welcome message;
+4. "Success" page, then an AJAX POST to `DoCoA.action` (reauthorisation,
+   *Change of Authorization*). **This is the step that really turns internet on**:
+   without it the portal says "Success" but nothing loads.
 
-Due dettagli che fanno perdere tempo:
-- il portale risponde **404 a curl**: serve un user-agent da browser;
-- l'hostname del portale non va scritto da nessuna parte, perché lo script lo
-  ricava dal redirect.
-- il nome del portale si risolve **solo col DNS passato dal DHCP della rete**: un DNS pubblico
-  forzato nel profilo (`ipv4.dns` con `ignore-auto-dns`) risponde NXDOMAIN, e allora né
-  `portale-login` né i client dell'AP e dello switch (che usano il dnsmasq del Pi, a sua volta
-  inoltrato a quel DNS) riescono ad aprire la pagina. Lascia il DNS automatico sul profilo della
-  rete principale; `portale-login` ha comunque un ripiego col DNS del DHCP per il proprio login.
+Details that cost time:
 
-Dopo il primo login il Pi resta **registrato**: se il WiFi cade e torna, anche dopo
-un blackout, la rete lo riconosce dal MAC ed è subito online. Lo script serve
-quando la registrazione scade.
+- the portal answers **404 to curl**: a browser user agent is needed;
+- the portal hostname does not need to be written anywhere, because the script reads it
+  from the redirect;
+- the portal name resolves **only with the DNS handed out by the network's DHCP**: a public DNS
+  forced in the profile (`ipv4.dns` with `ignore-auto-dns`) answers NXDOMAIN, and then neither
+  `portale-login` nor the clients of the AP and the switch (which use the Pi's dnsmasq, in turn
+  forwarding to that DNS) can open the page. Leave automatic DNS on the profile of the main
+  network; `portale-login` still falls back to the DHCP DNS for its own login.
 
-Con un portale diverso (Fortinet, pfSense, UniFi...) l'unica cosa da riscrivere
-è `portale-login`: il resto funziona uguale. Per vedere il flusso del tuo portale:
+After the first login the Pi stays **registered**: if WiFi drops and comes back, even after
+a power cut, the network recognises its MAC and it is online at once. The script is needed
+when the registration expires.
+
+With a different portal (Fortinet, pfSense, UniFi...) the only thing to rewrite is
+`portale-login`: the rest works the same. To see the flow of your portal:
 `curl -s -D - http://connectivitycheck.gstatic.com/generate_204`.
 
-## File
+## Files
 
-| File | Cosa fa |
+| File | What it does |
 |---|---|
-| `setup.sh` | Installa e configura tutto: connessioni NetworkManager, login, schermo, watchdog, log in RAM |
-| `ponte.conf.example` | Configurazione: SSID, credenziali del portale, MAC da clonare, indirizzo LAN, schermo, VPN |
-| `portale-login` | Login automatico sul captive portal Cisco ISE |
-| `ponte-schermo` | Pagina di stato sullo schermino (tty1) |
-| `ponte-guardia` | Ripara il WiFi quando il chip si pianta: ricollega, ricarica il driver, riavvia |
-| `ponte-reti` | Passa a un'altra rete WiFi nota se quella in uso resta 30 s senza internet |
-| `strumenti/aggiungi-rete.sh` | Aggiunge una rete WiFi di riserva, anche con la SD in sola lettura |
-| `strumenti/prova-reti.sh` | Prova la logica di `ponte-reti` con `nmcli` finto, senza hardware |
-| `wifi-ap.sh` | Schede WiFi: chi fa il client e, con una chiavetta, l'access point; dispatcher del portale |
-| `ponte-ap` | Access point con hostapd: indirizzo, NAT, firewall, DHCP/DNS (lo lancia `ponte-ap.service`) |
-| `strumenti/installa-a-caldo.sh` | Aggiorna un ponte acceso con la SD in sola lettura, senza riavvio |
-| `strumenti/controlla-prima-del-deploy.sh` | Dal PC, prima del deploy a caldo: file e sintassi a posto, ponte raggiungibile; se il ponte e' offline lo dice e il deploy si rimanda |
-| `primo-avvio/user-data.example` | cloud-init: utente, chiave SSH, fuso orario; lancia `setup.sh` al primo avvio |
-| `primo-avvio/network-config` | cloud-init non deve configurare nessuna interfaccia |
-| `strumenti/prepara-img.py` | Mette la configurazione dentro l'immagine `.img`, prima di scriverla |
-| `strumenti/scrivi-sd.ps1` | Scrive l'immagine sulla SD da Windows e la verifica con SHA256 |
-| `ripristino/` | Ricetta per rifare il ponte da zero se la SD si rompe: `RIPRISTINO.md` passo-passo, `ricrea.sh` (partizione dati, OctoPrint, battito Kuma), copie dei file reali ripulite, riferimenti |
+| `setup.sh` | Installs and configures everything: NetworkManager connections, login, screen, watchdog, logs in RAM |
+| `ponte.conf.example` | Configuration: SSID, portal credentials, MAC to clone, LAN address, screen, VPN |
+| `portale-login` | Automatic login on the Cisco ISE captive portal |
+| `ponte-schermo` | Status page on the small screen (tty1) |
+| `ponte-guardia` | Repairs WiFi when the chip hangs: reconnect, reload driver, reboot |
+| `ponte-reti` | Moves to another known WiFi network if the current one has no internet for 30 s |
+| `strumenti/aggiungi-rete.sh` | Adds a backup WiFi network, also with a read only SD card |
+| `strumenti/prova-reti.sh` | Tests the `ponte-reti` logic with a fake `nmcli`, no hardware |
+| `wifi-ap.sh` | WiFi interfaces: which one is client and, with a dongle, access point; portal dispatcher |
+| `ponte-ap` | Access point with hostapd: address, NAT, firewall, DHCP/DNS (started by `ponte-ap.service`) |
+| `strumenti/installa-a-caldo.sh` | Updates a running bridge with a read only SD card, without rebooting |
+| `strumenti/controlla-prima-del-deploy.sh` | From the PC, before a live deploy: files and syntax fine, bridge reachable; if it is offline it says so and the deploy is postponed |
+| `primo-avvio/user-data.example` | cloud-init: user, SSH key, time zone; runs `setup.sh` at first boot |
+| `primo-avvio/network-config` | cloud-init must not configure any interface |
+| `strumenti/prepara-img.py` | Puts the configuration inside the `.img` image, before writing it |
+| `strumenti/scrivi-sd.ps1` | Writes the image to the SD card from Windows and verifies it with SHA256 |
+| `ripristino/` | How to rebuild the bridge from scratch if the SD card dies: `RIPRISTINO.md` step by step, `ricrea.sh` (data partition, OctoPrint, Kuma heartbeat), cleaned copies of the real files, references |
 
-## Installazione
+## Installation
 
-### 1. Configurazione
+### 1. Configuration
 
 ```bash
-cp ponte.conf.example ponte.conf                       # SSID e credenziali del portale
-cp primo-avvio/user-data.example primo-avvio/user-data # hash della password e chiave SSH
-openssl passwd -6 'la-tua-password'                    # -> campo passwd di user-data
+cp ponte.conf.example ponte.conf                       # SSID and portal credentials
+cp primo-avvio/user-data.example primo-avvio/user-data # password hash and SSH key
+openssl passwd -6 'your-password'                      # -> passwd field of user-data
 ```
 
-Per lo schermino serve l'overlay di goodtft, che non è incluso qui. Va messo
-accanto a `setup.sh`:
+The small screen needs the goodtft overlay, which is not included here. Put it
+next to `setup.sh`:
 
 ```bash
 curl -L -o tft35a.dtbo https://github.com/goodtft/LCD-show/raw/master/usr/tft35a-overlay.dtb
 ```
 
-Senza questo file `setup.sh` salta lo schermo, e il resto funziona lo stesso.
+Without this file `setup.sh` skips the screen, and the rest works the same.
 
-### 2a. SD pronta dal PC (consigliato)
+### 2a. SD card prepared on the PC (recommended)
 
-1. Scarica Raspberry Pi OS Lite 64 bit e decomprimila (`.img`).
-2. Prepara una cartella con dentro `user-data`, `network-config` e una sottocartella
-   `ponte/` con `setup.sh`, `portale-login`, `ponte-schermo`, `ponte-guardia`, `ponte-reti`,
-   `wifi-ap.sh`, `ponte-ap`, `ponte.conf` e `tft35a.dtbo`.
-3. Mettila dentro l'immagine e scrivila sulla SD:
+1. Download Raspberry Pi OS Lite 64 bit and unpack it (`.img`).
+2. Prepare a folder holding `user-data`, `network-config` and a `ponte/` subfolder
+   with `setup.sh`, `portale-login`, `ponte-schermo`, `ponte-guardia`, `ponte-reti`,
+   `wifi-ap.sh`, `ponte-ap`, `ponte.conf` and `tft35a.dtbo`.
+3. Put it inside the image and write it to the SD card:
 
    ```bash
    pip install pyfatfs "setuptools<80"
-   python strumenti/prepara-img.py raspios-lite.img ponte.img cartella/
+   python strumenti/prepara-img.py raspios-lite.img ponte.img folder/
    ```
 
-   Poi, da un PowerShell amministratore (oppure con Raspberry Pi Imager, usando
-   l'immagine personalizzata):
+   Then, from an administrator PowerShell (or with Raspberry Pi Imager, using the
+   custom image):
 
    ```powershell
-   Get-Disk     # trova il numero della SD, e controllalo due volte
+   Get-Disk     # find the SD card number, and check it twice
    .\strumenti\scrivi-sd.ps1 -Img ponte.img -Disk N -Log scrivi.log
    ```
 
-4. Estrai la SD, reinseriscila e controlla che i file siano ancora lì e integri.
+4. Remove the SD card, insert it again and check that the files are still there and intact.
 
-Metti i file dentro l'immagine invece di copiarli sulla SD già scritta: così Windows
-non tocca mai la partizione montata. Al primo avvio cloud-init sposta `ponte/` in
-`/root/ponte` (le credenziali escono dalla partizione FAT, che chiunque abbia la
-SD può leggere), lancia `setup.sh` e riavvia. Il log resta in `/var/log/ponte-setup.log`.
+Put the files inside the image instead of copying them to the written card: this way Windows
+never touches the mounted partition. At first boot cloud-init moves `ponte/` to
+`/root/ponte` (the credentials leave the FAT partition, readable by anyone holding the
+card), runs `setup.sh` and reboots. The log stays in `/var/log/ponte-setup.log`.
 
-### 2b. Su un Raspberry Pi OS già installato
+### 2b. On an already installed Raspberry Pi OS
 
 ```bash
 scp ponte.conf setup.sh portale-login ponte-schermo ponte-guardia ponte-reti wifi-ap.sh ponte-ap tft35a.dtbo pi@raspberrypi.local:~/ponte/
 ssh pi@raspberrypi.local 'sudo bash ~/ponte/setup.sh && sudo poweroff'
 ```
 
-### 3. Accensione
+### 3. Power on
 
-> **Il primo avvio va fatto già sul posto, o col cavo di rete staccato.** Da quel
-> momento il Pi fa da server DHCP su eth0: collegato al router di casa, distribuirebbe
-> indirizzi sulla tua rete.
+> **Do the first boot on site, or with the network cable unplugged.** From that moment
+> the Pi is a DHCP server on eth0: plugged into a home router, it would hand out
+> addresses on your network.
 
-Collega eth0 allo switch e accendi. Al primo avvio servono 2-3 minuti, riavvio
-compreso. Poi i dispositivi sullo switch ricevono un indirizzo 10.42.0.x.
+Connect eth0 to the switch and power on. The first boot takes 2-3 minutes, reboot
+included. Then the devices on the switch get a 10.42.0.x address.
 
-### 4. SD in sola lettura (quando tutto funziona)
+### 4. Read only SD card (once everything works)
 
 ```bash
-sudo raspi-config nonint do_overlayfs 0 && sudo reboot   # attiva
-sudo raspi-config nonint do_overlayfs 1 && sudo reboot   # disattiva, per modificare qualcosa
+sudo raspi-config nonint do_overlayfs 0 && sudo reboot   # enable
+sudo raspi-config nonint do_overlayfs 1 && sudo reboot   # disable, to change something
 ```
 
-Con l'overlay attivo ogni modifica si perde al riavvio: prima di cambiare qualcosa,
-disattivalo e riavvia.
+With the overlay on, every change is lost at reboot: before changing something,
+disable it and reboot.
 
 ## VPN
 
-Con `VPN_CHIAVE_PRIVATA` compilata in `ponte.conf`, `setup.sh` crea la connessione
-NetworkManager `wg-ponte`. NetworkManager ha WireGuard di serie, quindi
-`wireguard-tools` non serve. Il Pi chiama il server: dal WiFi non deve entrare niente,
-e il keepalive a 25 s tiene aperto il NAT della rete.
+With `VPN_CHIAVE_PRIVATA` filled in `ponte.conf`, `setup.sh` creates the NetworkManager
+connection `wg-ponte`. NetworkManager has WireGuard built in, so `wireguard-tools` is not
+needed. The Pi calls the server: nothing has to come in from the WiFi, and a 25 s keepalive
+keeps the network's NAT open.
 
-- Nel tunnel passano solo `VPN_RETI`, non tutto il traffico: internet resta sul WiFi,
-  e un altro router dietro al ponte con una sua VPN (per esempio verso lo stesso
-  server) esce dal NAT come prima, senza finire dentro questo tunnel.
-- Sul server, il peer del Pi va con `AllowedIPs = <VPN_INDIRIZZO>, 10.42.0.0/24` e una
-  rotta verso 10.42.0.0/24; sul client da cui ti colleghi aggiungi 10.42.0.0/24 agli
-  `AllowedIPs`. Le reti non devono sovrapporsi: 10.42.0.0/24 non va usata altrove nella VPN.
-- La tabella `nm-shared-eth0` che NetworkManager crea per lo switch rifiuta le
-  connessioni nuove che non nascono dallo switch. Lo script
-  `/etc/NetworkManager/dispatcher.d/91-ponte-vpn` ci aggiunge
-  `iifname wg-ponte oifname eth0 accept` a ogni attivazione, perché NM ricrea la
-  tabella ogni volta.
-- `VPN_CONTROLLI` (`nome=indirizzo ...`) elenca gli indirizzi che lo schermino prova
-  ogni 30 s, sulla riga VPN.
+- Only `VPN_RETI` goes through the tunnel, not all traffic: internet stays on WiFi,
+  and another router behind the bridge with its own VPN (for example to the same
+  server) goes out through NAT as before, without ending up inside this tunnel.
+- On the server, the Pi peer gets `AllowedIPs = <VPN_INDIRIZZO>, 10.42.0.0/24` and a
+  route to 10.42.0.0/24; on the client you connect from, add 10.42.0.0/24 to
+  `AllowedIPs`. Networks must not overlap: 10.42.0.0/24 must not be used elsewhere in the VPN.
+- The `nm-shared-eth0` table that NetworkManager creates for the switch rejects new
+  connections not coming from the switch. The script
+  `/etc/NetworkManager/dispatcher.d/91-ponte-vpn` adds
+  `iifname wg-ponte oifname eth0 accept` at every activation, because NM recreates the
+  table every time.
+- `VPN_CONTROLLI` (`name=address ...`) lists the addresses the screen probes every 30 s,
+  on the VPN line.
 
-Per aggiungerla o cambiarla su un ponte già installato con la SD in sola lettura,
-senza disattivare l'overlay e senza riavvio, c'è `strumenti/installa-a-caldo.sh`:
-copia sul Pi, in una cartella, lo script, `ponte.conf`, `ponte-schermo`,
-`ponte-guardia`, `portale-login`, `ponte-reti`, `wifi-ap.sh`, `ponte-ap` e `setup.sh`, poi
-`sudo systemd-run --unit installa-a-caldo bash installa-a-caldo.sh <cartella>`
-(meglio ancora da un PC collegato allo switch, dove la SSH non cade quando il WiFi
-si ricollega). Scrive sia in `/` sia sotto `/media/root-ro` e alla fine cancella la
-copia di `ponte.conf`. Per ultime sistema le schede WiFi (`wifi-ap.sh --subito`): se
-il ponte non torna online riavvia prima di toccare la SD, e riparte com'era.
+To add or change it on an installed bridge with a read only SD card, without disabling
+the overlay or rebooting, use `strumenti/installa-a-caldo.sh`: copy to the Pi, in one
+folder, the script, `ponte.conf`, `ponte-schermo`, `ponte-guardia`, `portale-login`,
+`ponte-reti`, `wifi-ap.sh`, `ponte-ap` and `setup.sh`, then
+`sudo systemd-run --unit installa-a-caldo bash installa-a-caldo.sh <folder>`
+(better from a PC connected to the switch, where SSH does not drop when WiFi
+reconnects). It writes both to `/` and under `/media/root-ro` and finally deletes the
+copy of `ponte.conf`. Last it sets up the WiFi interfaces (`wifi-ap.sh --subito`): if
+the bridge does not come back online it reboots before touching the SD card, and restarts
+as it was.
 
-Prima di lanciarlo, dal PC: `bash strumenti/controlla-prima-del-deploy.sh` (o `--solo-file` senza rete). Controlla i file e la
-sintassi, poi prova ping e SSH al ponte (`pi@10.42.0.1`, o l'indirizzo dato come argomento). Con il ponte offline (banco spento) esce
-con codice 2 e dice di rimandare: il deploy a caldo si fa solo a banco acceso, con il ponte raggiungibile, e si segue con
-`journalctl -fu installa-a-caldo`.
+Before running it, from the PC: `bash strumenti/controlla-prima-del-deploy.sh` (or `--solo-file` without network).
+It checks files and syntax, then tries ping and SSH to the bridge (`pi@10.42.0.1`, or the address given as argument).
+With the bridge offline it exits with code 2 and says to postpone: a live deploy is done only with the bridge powered and
+reachable, and is followed with `journalctl -fu installa-a-caldo`.
 
-## Access point con una chiavetta
+## Access point with a USB dongle
 
-Il chip WiFi del Pi 3 sa fare da access point, ma non insieme al client su un altro
-canale; molte chiavette USB economiche (per esempio la TP-Link TL-WN722N v2/v3,
-RTL8188EUS, driver `rtl8xxxu`) fanno solo il client. Quindi i ruoli si scambiano:
-la chiavetta si collega alla rete WiFi e il chip interno fa l'access point.
+The WiFi chip of the Pi 3 can be an access point, but not together with a client on another
+channel; many cheap USB dongles (for example the TP-Link TL-WN722N v2/v3, RTL8188EUS,
+driver `rtl8xxxu`) can only be clients. So the roles are swapped: the dongle connects to the
+WiFi network and the internal chip is the access point.
 
-In `ponte.conf`: `WIFI_USB_MAC` (il MAC della chiavetta, `cat /sys/class/net/wlan1/address`),
-`AP_SSID`, `AP_PSK`, `AP_CANALE`, `AP_IP`. Serve il pacchetto `hostapd` (lo installa
-`setup.sh`; su un ponte con la SD in sola lettura va prima tolto l'overlay). `wifi-ap.sh` allora:
+In `ponte.conf`: `WIFI_USB_MAC` (the dongle MAC, `cat /sys/class/net/wlan1/address`),
+`AP_SSID`, `AP_PSK`, `AP_CANALE`, `AP_IP`. The `hostapd` package is needed (`setup.sh`
+installs it; on a bridge with a read only SD card remove the overlay first). `wifi-ap.sh` then:
 
-- dà alle schede nomi fissi con due file `.link` per MAC permanente: `wlwan` la
-  chiavetta, `wlap` il chip interno, qualunque sia l'ordine in cui compaiono all'avvio;
-- fa presentare la chiavetta alla rete col **MAC del chip interno** (o `MAC_CLONATO`):
-  il portale riconosce il Pi già registrato, senza un login nuovo e senza contare un
-  dispositivo in più;
-- toglie `wlap` a NetworkManager e scrive `/etc/ponte/hostapd.conf` (WPA2, solo
-  `WPA-PSK`, `wmm_enabled=1`); l'AP ha un MAC suo, ricavato da quello del chip;
-- attiva `ponte-ap.service`, che dà a `wlap` l'indirizzo `AP_IP`, fa il NAT verso la
-  chiavetta, lancia un dnsmasq solo per il WiFi e poi hostapd. La tabella nftables
-  `ponte-ap` chiude al WiFi la VPN e lascia entrare nel WiFi solo le risposte, come per
-  lo switch; il dispatcher `92-ponte-ap` lo fa entrare nello switch;
-- scrive `/etc/ponte/rete.conf`, da cui guardia, schermo e login leggono la scheda client.
+- gives the interfaces fixed names with two `.link` files by permanent MAC: `wlwan` the
+  dongle, `wlap` the internal chip, whatever order they appear in at boot;
+- makes the dongle present itself to the network with the **internal chip's MAC** (or
+  `MAC_CLONATO`): the portal recognises the already registered Pi, with no new login and no
+  extra device counted;
+- takes `wlap` away from NetworkManager and writes `/etc/ponte/hostapd.conf` (WPA2,
+  `WPA-PSK` only, `wmm_enabled=1`); the AP has its own MAC, derived from the chip's;
+- enables `ponte-ap.service`, which gives `wlap` the address `AP_IP`, does NAT to the
+  dongle, runs a dnsmasq for WiFi only and then hostapd. The nftables table `ponte-ap`
+  closes the VPN to WiFi clients and lets only replies into the WiFi, as for the switch;
+  the dispatcher `92-ponte-ap` lets it into the switch;
+- writes `/etc/ponte/rete.conf`, from which guard, screen and login read the client interface.
 
-Perché non NetworkManager, che pure sa fare l'AP: NetworkManager 1.52 passa a
-wpa_supplicant `WPA-PSK WPA-PSK-SHA256` anche col PMF spento. Il firmware del BCM43430
-trasmette un beacon suo con il solo PSK, mentre il messaggio 3/4 dell'handshake elenca
-tutti e due: Android 15 vede la differenza e si stacca subito dopo il 3/4, mostrando la
-rete come "salvata" e non "password errata". Con il PMF acceso, invece, il chip rifiuta
-proprio le chiavi ("key setting validation failed").
+Why not NetworkManager, which can also do an AP: NetworkManager 1.52 passes
+`WPA-PSK WPA-PSK-SHA256` to wpa_supplicant even with PMF off. The BCM43430 firmware sends
+its own beacon with PSK only, while message 3/4 of the handshake lists both: Android 15
+sees the difference and disconnects right after 3/4, showing the network as "saved" and not
+"wrong password". With PMF on, instead, the chip refuses the keys themselves
+("key setting validation failed").
 
-Lo schermino conta insieme dispositivi via cavo e sul WiFi (`Connessi 4 dispositivi
-(cavo 3, WiFi 1)`), e mostra "AP down" in rosso sulla riga LAN. La guardia sorveglia
-solo la scheda client: se si pianta l'AP, `ponte-ap.service` riparte da solo.
+The screen counts wired and WiFi devices together and shows "AP down" in red on the LAN line.
+The guard watches the client interface only: if the AP crashes, `ponte-ap.service` restarts
+by itself.
 
-Due cose imparate a spese del ponte, che `wifi-ap.sh --subito` evita:
+Two lessons learned the hard way, which `wifi-ap.sh --subito` avoids:
 
-- mai `unbind`/`bind` della chiavetta mentre è collegata: ha bloccato il kernel
-  (risponde al ping, la SSH non arriva al banner, e il watchdog non scatta);
-- dopo aver rinominato le schede, wpa_supplicant le cerca col nome vecchio ("Could not
-  connect to kernel driver"): vanno riavviati lui e NetworkManager.
+- never `unbind`/`bind` the dongle while it is connected: it froze the kernel
+  (ping answers, SSH never reaches the banner, and the watchdog does not fire);
+- after renaming the interfaces, wpa_supplicant looks for the old name ("Could not
+  connect to kernel driver"): restart it and NetworkManager.
 
-## Più reti WiFi
+## More WiFi networks
 
-`setup.sh` crea la rete principale (`ponte-wifi`, priorità 100, con il login sul portale).
-Si possono salvare altre reti: l'hotspot di un telefono, un'altra rete di casa. Sono profili
-NetworkManager `ponte-wifi-*`, priorità sotto 100, senza captive portal (il login e il
-dispatcher valgono solo per `ponte-wifi`: sulle altre non parte).
+`setup.sh` creates the main network (`ponte-wifi`, priority 100, with the portal login).
+You can save others: a phone hotspot, another home network. They are NetworkManager profiles
+`ponte-wifi-*`, priority below 100, without captive portal (login and dispatcher apply to
+`ponte-wifi` only).
 
-`ponte-reti` (servizio `ponte-reti.service`) cambia rete da solo:
+`ponte-reti` (service `ponte-reti.service`) switches by itself:
 
-- se la rete in uso resta **30 s senza internet** (o il WiFi non è collegato) e un'altra rete
-  nota è **visibile** (scan con `nmcli dev wifi list --rescan yes`), passa a quella e **ci resta
-  finché funziona**. Non c'è un ritorno periodico alla principale;
-- quando anche quella resta senza internet, o sparisce, prova la successiva tra le note
-  visibili, a rotazione (dalla più alta per priorità, poi si riparte da capo; con due sole reti si torna alla principale);
-- **segnale debole**: se il segnale della rete in uso resta sotto `SEGNALE_MIN` (% di nmcli:
-  60 = circa -70 dBm, 50 = -75, 30 = -85; default 60: la guardia ha visto il gateway muto con segnali fra -67 e -75 dBm) per `SEGNALE_DOPO` (20 s) e un altro
-  access point noto visibile è sopra la soglia e almeno `SEGNALE_MARGINE` (15) punti meglio,
-  passa a quello. Vale anche per un altro access point della **stessa** rete (il Pi non fa
-  roaming da solo: una rete con più access point, come uno studentato, lo tiene attaccato a
-  uno lontano finché cade). Con un solo access point visibile non cambia niente; fra due
-  ricerche per segnale passa almeno un minuto, e dopo il cambio resta lì finché il segnale è
-  buono e c'è internet. Il segnale è misurato con `iw dev <scheda> link` (dBm) o
+- if the current network has **no internet for 30 s** (or WiFi is not connected) and another
+  known network is **visible** (scan with `nmcli dev wifi list --rescan yes`), it moves to it and
+  **stays as long as it works**. There is no periodic return to the main one;
+- when that one too loses internet, or disappears, it tries the next visible known one, in
+  rotation (from the highest priority, then over again; with two networks it goes back to the main one);
+- **weak signal**: if the current signal stays below `SEGNALE_MIN` (nmcli %: 60 is about -70 dBm,
+  50 = -75, 30 = -85; default 60: the guard saw the gateway go silent with signals between -67 and -75 dBm)
+  for `SEGNALE_DOPO` (20 s) and another known visible access point is above the threshold and at least
+  `SEGNALE_MARGINE` (15) points better, it moves there. This also applies to another access point of the
+  **same** network (the Pi does not roam by itself: a network with several access points, like a student
+  hall, keeps it attached to a distant one until it drops). With a single visible access point nothing
+  changes; at least a minute passes between two signal searches, and after switching it stays while the
+  signal is good and internet works. Signal is measured with `iw dev <interface> link` (dBm) or
   `nmcli -f IN-USE,SIGNAL`;
-- sulla principale, prima di cambiare, parte un login sul portale (a 10 s);
-- niente cicli frenetici: un cambio alla volta, almeno 10 s fra due tentativi, e se nessuna rete
-  ha internet continua a ruotare ogni 30 s con un solo messaggio di log ogni 5 minuti;
-- dopo ogni cambio riparte la VPN `wg-ponte`; NAT e DHCP sullo switch e sull'AP non cambiano
-  (restano agganciati alla scheda client, non alla rete);
-- il log è nel journal (`journalctl -t ponte-reti`) e, al massimo ogni mezz'ora, in
-  `/var/log/ponte-guardia.log` sulla SD vera.
+- on the main network, before switching, a portal login runs (at 10 s);
+- no frantic loops: one switch at a time, at least 10 s between attempts, and if no network has
+  internet it keeps rotating every 30 s with a single log message every 5 minutes;
+- after each switch the `wg-ponte` VPN restarts; NAT and DHCP on the switch and the AP do not change;
+- the log is in the journal (`journalctl -t ponte-reti`) and, at most every half hour, in
+  `/var/log/ponte-guardia.log` on the real SD card.
 
-`ponte-guardia` ricollega la rete **in uso** (anche una di riserva), non sempre la principale.
-Le soglie si cambiano con `/etc/ponte/reti.conf` (`SENZA_INTERNET_DOPO`, `PAUSA`, ...).
+`ponte-guardia` reconnects the network **in use** (also a backup one), not always the main one.
+Thresholds can be changed with `/etc/ponte/reti.conf` (`SENZA_INTERNET_DOPO`, `PAUSA`, ...).
 
-Hotspot del telefono: il Pi 3B vede solo i **2,4 GHz**. Su Android il punto di accesso deve
-essere a 2,4 GHz (Impostazioni > Hotspot > Banda); su iPhone attiva "Massima compatibilità".
-Il telefono deve essere visibile (non nascosto), con WPA2 (o WPA2/WPA3 misto). Attenzione ai
-dati mobili: se il Pi passa all'hotspot, tutto quello che c'è dietro lo switch consuma i
-dati del telefono.
+Phone hotspot: the Pi 3B only sees **2.4 GHz**. On Android set the hotspot band to 2.4 GHz;
+on iPhone turn on "Maximize Compatibility". The phone must be visible (not hidden), with WPA2
+(or mixed WPA2/WPA3). Mind your mobile data: if the Pi moves to the hotspot, everything behind
+the switch uses the phone's data.
 
-### Aggiungere una rete
+### Adding a network
 
-Con una nuova installazione, in `ponte.conf` (`WIFI2_SSID`, `WIFI2_PSK`, `WIFI2_PRIORITA`,
-fino a `WIFI9_`). Su un ponte già in funzione, anche con la SD in sola lettura:
+On a new installation, in `ponte.conf` (`WIFI2_SSID`, `WIFI2_PSK`, `WIFI2_PRIORITA`, up to
+`WIFI9_`). On a running bridge, also with a read only SD card:
 
 ```bash
-scp strumenti/aggiungi-rete.sh pi@10.42.0.1:/tmp/       # da un PC sullo switch
+scp strumenti/aggiungi-rete.sh pi@10.42.0.1:/tmp/       # from a PC on the switch
 ssh pi@10.42.0.1
-sudo bash /tmp/aggiungi-rete.sh "Nome della rete" - 50  # '-' = la password si digita, non resta nella history
-nmcli -t -f NAME,TYPE con show | grep wifi                # ponte-wifi e ponte-wifi-<nome>
+sudo bash /tmp/aggiungi-rete.sh "Network name" - 50     # '-' = you type the password, it stays out of history
+nmcli -t -f NAME,TYPE con show | grep wifi              # ponte-wifi and ponte-wifi-<name>
 ```
 
-Lo script crea il profilo sulla scheda client (`/etc/ponte/rete.conf`), lo scrive anche
-sulla SD vera (`mount -o remount,rw /media/root-ro`, copia da `/run`, `sync`, di nuovo in sola
-lettura) e, se il Pi non è collegato, si collega subito. Non stampa la password. Per reti
-nascoste `NASCOSTA=1`, per collegarsi subito anche da online `ATTIVA=1`. Si toglie con
-`sudo nmcli con delete id ponte-wifi-<nome>` (e, con l'overlay, rimuovendo il file in
-`/media/root-ro/etc/NetworkManager/system-connections/` dopo un remount rw).
+The script creates the profile on the client interface (`/etc/ponte/rete.conf`), writes it also
+to the real SD card (`mount -o remount,rw /media/root-ro`, copy from `/run`, `sync`, read only
+again) and, if the Pi is not connected, connects at once. It does not print the password. For
+hidden networks `NASCOSTA=1`, to connect at once even while online `ATTIVA=1`. Remove it with
+`sudo nmcli con delete id ponte-wifi-<name>` (and, with the overlay, removing the file in
+`/media/root-ro/etc/NetworkManager/system-connections/` after a remount rw).
 
-Su un ponte installato, `ponte-reti` arriva con `strumenti/installa-a-caldo.sh`
-(copia anche `ponte-reti` nella cartella). Se il `ponte-guardia` sul Pi ha modifiche locali
-(per esempio il controllo di OctoPrint) lo script si ferma: vanno riportate nel repo prima.
-`bash strumenti/prova-reti.sh` prova la logica di scelta con `nmcli` finto.
+On an installed bridge, `ponte-reti` arrives with `strumenti/installa-a-caldo.sh`
+(copy `ponte-reti` into the folder too). If the `ponte-guardia` on the Pi has local changes
+(for example the OctoPrint check) the script stops: bring them back into the repository first.
+`bash strumenti/prova-reti.sh` tests the selection logic with a fake `nmcli`.
 
-## Comandi utili
+## Useful commands
 
-Via SSH a `10.42.0.1`, da un PC collegato allo switch:
+Over SSH to `10.42.0.1`, from a PC connected to the switch:
 
 ```bash
-nmcli con show --active                 # ponte-wifi, ponte-lan e wg-ponte attive?
-cat /run/ponte-schermo-vpn/*            # ultimo esito dei controlli VPN
-journalctl -t portale-login             # esito dei login
-journalctl -t ponte-guardia             # guasti del WiFi e riparazioni
-cat /var/log/ponte-guardia.log          # log salvati prima dei riavvii della guardia
-sudo /usr/local/sbin/portale-login      # forza un tentativo adesso
-ls /run/portale-login/                  # pagine del portale dell'ultimo tentativo (p0..p5.html)
-sudo cat /dev/fb0 > schermo.raw         # "foto" dello schermino (RGB565, 480x320)
+nmcli con show --active                 # ponte-wifi, ponte-lan and wg-ponte active?
+cat /run/ponte-schermo-vpn/*            # last result of the VPN checks
+journalctl -t portale-login             # login results
+journalctl -t ponte-guardia             # WiFi faults and repairs
+cat /var/log/ponte-guardia.log          # logs saved before the guard reboots
+sudo /usr/local/sbin/portale-login      # force an attempt now
+ls /run/portale-login/                  # portal pages of the last attempt (p0..p5.html)
+sudo cat /dev/fb0 > screen.raw          # "picture" of the small screen (RGB565, 480x320)
 ```
 
-## Alternative al login automatico
+## Alternatives to the automatic login
 
-- **A mano**: da un PC sullo switch apri `http://neverssl.com`: il portale autentica
-  il Pi, quindi tutta la LAN.
-- **MAC clonato**: in `MAC_CLONATO` metti il MAC di un dispositivo già registrato.
-  Sul telefono va preso il MAC *privato* che usa per quella rete, non quello
-  hardware. Quel dispositivo poi non deve più collegarsi alla rete, perché due MAC
-  uguali si buttano fuori a vicenda.
+- **By hand**: from a PC on the switch open `http://neverssl.com`: the portal authenticates
+  the Pi, so the whole LAN.
+- **Cloned MAC**: put in `MAC_CLONATO` the MAC of an already registered device.
+  On a phone use the *private* MAC it uses for that network, not the hardware one.
+  That device must then stop connecting to the network, because two equal MACs kick
+  each other out.
 
-## Licenza
+## Security
 
-Uso non commerciale, licenza [PolyForm Noncommercial 1.0.0](LICENSE): vietato venderlo o usarlo in prodotti commerciali senza permesso scritto dell'autore. L'overlay `tft35a.dtbo` è di [goodtft/LCD-show](https://github.com/goodtft/LCD-show)
-e non è incluso.
+See [SECURITY.md](SECURITY.md).
+
+## Credits
+
+Designed by **Stefano Rossi**, [natmus.net](https://natmus.net), [@BadCactus634](https://github.com/BadCactus634).
+
+## License
+
+Non commercial use, [PolyForm Noncommercial 1.0.0](LICENSE): selling it or using it in commercial products needs the author's written permission. The `tft35a.dtbo` overlay is from [goodtft/LCD-show](https://github.com/goodtft/LCD-show) and is not included.

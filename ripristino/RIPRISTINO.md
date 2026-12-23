@@ -1,157 +1,157 @@
-# Ricostruire il ponte da zero (SD rotta o da rifare)
+# Rebuilding the bridge from scratch (dead or rewritten SD card)
 
-Ricetta di ricostruzione, scritta il 19/11/2026 guardando il ponte acceso e funzionante. Parte dall'immagine
-pulita di Raspberry Pi OS e arriva al ponte in servizio. Nessun segreto in questa cartella: i valori veri stanno
-nei file che il repo non contiene (elencati al passo 0).
+Rebuild recipe, written on 2026-11-19 looking at the running bridge. It starts from a clean Raspberry Pi OS image
+and ends with the bridge in service. No secrets in this folder: the real values are in files the repository does not
+contain (listed in step 0).
 
-La parte principale (rete, access point, portale, VPN, schermino, guardia, watchdog) la fa `setup.sh`, gia' nel repo
-(vedi `README.md`, "Installazione"). Questa cartella aggiunge quello che `setup.sh` non copre: la partizione dati,
-OctoPrint, il battito verso Kuma e un paio di unita' systemd.
+The main part (network, access point, portal, VPN, screen, guard, watchdog) is done by `setup.sh`, already in the
+repository (see `README.md`, "Installation"). This folder adds what `setup.sh` does not cover: the data partition,
+OctoPrint, the Kuma heartbeat and a couple of systemd units.
 
-| Cosa | Dove |
+| What | Where |
 |---|---|
-| `ricrea.sh` | applica la parte non coperta da `setup.sh` (idempotente) |
-| `file/` | copie dei file reali del ponte (unita' systemd, `vita.sh`, config di OctoPrint con segnaposto) |
-| `riferimento/` | cosa c'e' sul ponte vivo: pacchetti, unita' abilitate, regole nft, profili NetworkManager ripuliti, `pip freeze` di OctoPrint, cmdline/config.txt |
+| `ricrea.sh` | applies the part not covered by `setup.sh` (idempotent) |
+| `file/` | copies of the real files of the bridge (systemd units, `vita.sh`, OctoPrint config with placeholders) |
+| `riferimento/` | what is on the live bridge: packages, enabled units, nft rules, cleaned NetworkManager profiles, OctoPrint `pip freeze`, cmdline/config.txt |
 
-## Hardware e versioni
+## Hardware and versions
 
-- Raspberry Pi 3 Model B Rev 1.2 (arm64), SD da 32 GB (basta 16).
-- Raspberry Pi OS **Lite 64 bit**, Debian 13 *trixie* (immagine pi-gen 2026-10-06, kernel 6.18.50+rpt-rpi-v8). Una release piu' nuova di Trixie va bene.
-- Chiavetta WiFi USB TP-Link TL-WN722N v2 (RTL8188EUS, driver `rtl8xxxu`): fa il client verso la rete WiFi. Il chip interno fa l'access point.
-- Schermino 3,5" (ILI9486 + XPT2046) sul connettore GPIO, overlay `tft35a`.
-- Prusa MK3S+ in USB (`/dev/ttyACM0`), per OctoPrint.
-- Switch LAN su eth0.
+- Raspberry Pi 3 Model B Rev 1.2 (arm64), 32 GB SD card (16 is enough).
+- Raspberry Pi OS **Lite 64 bit**, Debian 13 *trixie* (pi-gen image 2026-10-06, kernel 6.18.50+rpt-rpi-v8). A newer Trixie release is fine.
+- TP-Link TL-WN722N v2 USB WiFi dongle (RTL8188EUS, driver `rtl8xxxu`): client of the WiFi network. The internal chip is the access point.
+- 3.5" screen (ILI9486 + XPT2046) on the GPIO header, `tft35a` overlay.
+- Prusa MK3S+ on USB (`/dev/ttyACM0`), for OctoPrint.
+- LAN switch on eth0.
 
-## 0. Cosa serve prima di cominciare (fuori dal repo)
+## 0. What you need before starting (not in the repository)
 
-| File | Contenuto | Dove sta |
+| File | Content | Where it is |
 |---|---|---|
-| `ponte.conf` | SSID e password WiFi, MAC clonato, MAC della chiavetta, SSID/PSK dell'AP, utente e password del portale, indirizzo VPN, chiavi WireGuard, MAC da non contare | root del repo sul PC (in `.gitignore`); copia in cassaforte: `-- CIFRATE/ponte-wifi/ponte.conf` |
-| `primo-avvio/user-data` | utente `pi`, hash della password, chiave SSH autorizzata | sul PC (in `.gitignore`); copia: `-- CIFRATE/ponte-wifi/primo-avvio/user-data`; si rifa da `user-data.example` |
-| `credenziali/` | chiave SSH, utente/password e chiave API di OctoPrint, note | sul PC (in `.gitignore`); copia: `-- CIFRATE/ponte-wifi/credenziali/` |
-| `tft35a.dtbo` | overlay dello schermino | si scarica (comando nel `README.md`) |
-| URL push di Kuma del ponte | per il battito | cassaforte: `-- CIFRATE/ponte-wifi/kuma_push.env` (copia del file del Pi), oppure Kuma (monitor del ponte) |
-| peer WireGuard | il ponte e' un peer della VPN unica sulla VPS; la sua chiave e' in `ponte.conf` (`VPN_*`) | se `ponte.conf` e' perso, si genera un peer nuovo sulla VPS (`-- CIFRATE/vpn-aruba/LEGGIMI.txt`) |
+| `ponte.conf` | WiFi SSID and password, cloned MAC, dongle MAC, AP SSID/PSK, portal user and password, VPN address, WireGuard keys, MACs not to count | repository root on the PC (in `.gitignore`); copy in the encrypted vault: `-- CIFRATE/ponte-wifi/ponte.conf` |
+| `primo-avvio/user-data` | user `pi`, password hash, authorised SSH key | on the PC (in `.gitignore`); copy: `-- CIFRATE/ponte-wifi/primo-avvio/user-data`; can be redone from `user-data.example` |
+| `credenziali/` | SSH key, OctoPrint user, password and API key, notes | on the PC (in `.gitignore`); copy: `-- CIFRATE/ponte-wifi/credenziali/` |
+| `tft35a.dtbo` | screen overlay | download it (command in `README.md`) |
+| Kuma push URL of the bridge | for the heartbeat | vault: `-- CIFRATE/ponte-wifi/kuma_push.env` (copy of the Pi's file), or Kuma (the bridge monitor) |
+| WireGuard peer | the bridge is a peer of the single VPN on the VPS; its key is in `ponte.conf` (`VPN_*`) | if `ponte.conf` is lost, generate a new peer on the VPS (`-- CIFRATE/vpn-aruba/LEGGIMI.txt`) |
 
-La cartella `-- CIFRATE/ponte-wifi/` ha la stessa struttura del repo: basta copiarla nella cartella del repo. Se `ponte.conf` e' perso anche li': si rifa da `ponte.conf.example`; la password del portale e quella dell'AP vanno ritrovate o cambiate.
+The folder `-- CIFRATE/ponte-wifi/` has the same structure as the repository: just copy it into the repository folder. If `ponte.conf` is lost there too: redo it from `ponte.conf.example`; the portal and AP passwords must be found again or changed.
 
-## 1. Immagine e SD
+## 1. Image and SD card
 
-1. Scarica Raspberry Pi OS Lite 64 bit (`.img`).
-2. Prepara la cartella di primo avvio e mettila nell'immagine: `README.md`, "2a. SD pronta dal PC" (`strumenti/prepara-img.py`), poi scrivi con `strumenti/scrivi-sd.ps1` (PowerShell amministratore, verifica SHA-256). Verifica che i file siano ancora sulla SD prima di toglierla.
-3. Per la partizione dati (passo 3) conviene che l'immagine **non** si espanda a tutta la SD: vedi sotto.
+1. Download Raspberry Pi OS Lite 64 bit (`.img`).
+2. Prepare the first boot folder and put it inside the image: `README.md`, "2a. SD card prepared on the PC" (`strumenti/prepara-img.py`), then write with `strumenti/scrivi-sd.ps1` (administrator PowerShell, SHA-256 check). Check that the files are still on the card before removing it.
+3. For the data partition (step 3) it is better if the image does **not** expand to the whole card: see below.
 
-## 2. Primo avvio (cloud-init lancia `setup.sh` e riavvia)
+## 2. First boot (cloud-init runs `setup.sh` and reboots)
 
-**Sul posto, o con il cavo di rete staccato**: da qui il Pi fa da server DHCP su eth0 e, collegato al router di casa, distribuirebbe indirizzi sulla tua LAN.
+**On site, or with the network cable unplugged**: from here the Pi is a DHCP server on eth0 and, plugged into a home router, would hand out addresses on your LAN.
 
-Colloca il Pi con chiavetta, schermino e switch, accendi, aspetta 2-3 minuti (c'e' un riavvio). Log in `/var/log/ponte-setup.log`.
-Il portale WiFi riconosce il ponte dal MAC (quello del chip interno, che e' sempre lo stesso: il Pi e' lo stesso): non serve un login nuovo, ma se serve `portale-login` lo tenta da solo.
+Place the Pi with dongle, screen and switch, power on, wait 2-3 minutes (there is a reboot). Log in `/var/log/ponte-setup.log`.
+The WiFi portal recognises the bridge by its MAC (the internal chip's, which never changes: it is the same Pi): no new login needed, and if it is, `portale-login` tries it by itself.
 
-Verifica minima: `nmcli con show --active` (ponte-wifi, ponte-lan, wg-ponte) e `systemctl is-active ponte-ap ponte-guardia ponte-reti ponte-schermo`.
+Minimum check: `nmcli con show --active` (ponte-wifi, ponte-lan, wg-ponte) and `systemctl is-active ponte-ap ponte-guardia ponte-reti ponte-schermo`.
 
-## 3. Partizione dati `/srv/dati` (NON provata da zero in questa forma)
+## 3. Data partition `/srv/dati` (NOT tested from scratch in this form)
 
-Layout del ponte funzionante: `p1` FAT32 512 MB (`/boot/firmware`), `p2` ext4 8 GB (root), `p3` ext4 il resto (`/srv/dati`).
-`/srv/dati` ospita OctoPrint (venv di ~250 MB e dati) e lo stato del battito: e' l'unica parte scrivibile quando la root e' in sola lettura.
+Layout of the working bridge: `p1` FAT32 512 MB (`/boot/firmware`), `p2` ext4 8 GB (root), `p3` ext4 the rest (`/srv/dati`).
+`/srv/dati` holds OctoPrint (venv of about 250 MB and data) and the heartbeat state: it is the only writable part when root is read only.
 
-Due strade:
+Two ways:
 
-- **Prima di scrivere la SD** (consigliata): da Linux, riduci la partizione root dell'immagine (`e2fsck -f`, `resize2fs`, riscrivi la tabella con `sfdisk` lasciando lo stesso label-id) in modo che resti spazio libero in fondo; poi crea `p3` sullo spazio libero.
-- **Dopo** il primo avvio: serve ridurre la root da un altro sistema (con la root montata non si riduce).
+- **Before writing the SD card** (recommended): from Linux, shrink the root partition of the image (`e2fsck -f`, `resize2fs`, rewrite the table with `sfdisk` keeping the same label-id) so that free space is left at the end; then create `p3` on it.
+- **After** the first boot: root must be shrunk from another system (a mounted root cannot be shrunk).
 
-Poi, sul Pi:
+Then, on the Pi:
 
 ```bash
 sudo mkfs.ext4 /dev/mmcblk0p3
 sudo mkdir -p /srv/dati
-ID=$(sudo blkid -s PTUUID -o value /dev/mmcblk0)        # id del disco: i PARTUUID sono <ID>-01, -02, -03
+ID=$(sudo blkid -s PTUUID -o value /dev/mmcblk0)        # disk id: the PARTUUIDs are <ID>-01, -02, -03
 echo "PARTUUID=${ID}-03  /srv/dati  ext4  defaults,noatime,nofail,commit=60,errors=remount-ro  0  2" | sudo tee -a /etc/fstab
 sudo mount /srv/dati && findmnt /srv/dati
 ```
 
-(Con l'`fstab` originale `PARTUUID=<ID>-01` e `-02` gia' scritti da pi-gen: il tuo `<ID>` e' quello della SD nuova, non quello del ponte vecchio.)
+(The original `fstab` already has `PARTUUID=<ID>-01` and `-02` written by pi-gen: your `<ID>` is the new card's, not the old bridge's.)
 
-## 4. Parte non coperta da `setup.sh`
+## 4. Part not covered by `setup.sh`
 
 ```bash
 git clone https://github.com/BadCactus634/raspi-ponte-wifi.git && cd raspi-ponte-wifi/ripristino
 sudo bash ricrea.sh
 ```
 
-Fa: pacchetti (`python3-venv`, `hostapd`, `iw`, `curl`, `ustreamer`), unita' `webcam` (USB, porta 8080; il percorso del dispositivo e' quello di questa webcam), `hostapd` mascherato, unita' `octoprint`, `enjoybuds-vita`, `wlap-powersave`, override di `systemd-remount-fs` (con la root in overlay il rimontaggio esce sempre con status 1: non e' un guasto), `vita.sh`, venv di OctoPrint 1.11.8 con le versioni del ponte vivo, `config.yaml` e profilo stampante da modello.
+It does: packages (`python3-venv`, `hostapd`, `iw`, `curl`, `ustreamer`), `webcam` unit (USB, port 8080; the device path is that of this webcam), `hostapd` masked, `octoprint`, `enjoybuds-vita`, `wlap-powersave` units, `systemd-remount-fs` override (with root in overlay the remount always exits with status 1: not a fault), `vita.sh`, OctoPrint 1.11.8 venv with the versions of the live bridge, `config.yaml` and printer profile from a template.
 
-A mano, perche' sono segreti:
+By hand, because they are secrets:
 
-1. `/srv/dati/stato/kuma_push.env`: metti l'URL push vero (`KUMA_PUSH_URL=...`).
-2. `/srv/dati/octoprint/base/config.yaml`: sostituisci `api.key` con quella in `credenziali/octoprint-apikey.txt`.
-3. Utente OctoPrint (nome e password in `credenziali/octoprint.txt`):
-   `sudo -u pi /srv/dati/octoprint/venv/bin/octoprint --basedir /srv/dati/octoprint/base user add <utente> --password '<password>' --admin`
-4. Riavvia: `sudo reboot`.
+1. `/srv/dati/stato/kuma_push.env`: put the real push URL (`KUMA_PUSH_URL=...`).
+2. `/srv/dati/octoprint/base/config.yaml`: replace `api.key` with the one in `credenziali/octoprint-apikey.txt`.
+3. OctoPrint user (name and password in `credenziali/octoprint.txt`):
+   `sudo -u pi /srv/dati/octoprint/venv/bin/octoprint --basedir /srv/dati/octoprint/base user add <user> --password '<password>' --admin`
+4. Reboot: `sudo reboot`.
 
-## 5. Collegare la stampante
+## 5. Connecting the printer
 
-`autoconnect` e' spento apposta (collegarsi resetta la stampante). Con la Prusa accesa e in USB:
+`autoconnect` is off on purpose (connecting resets the printer). With the Prusa on and on USB:
 
 ```bash
-curl -s -X POST http://10.42.0.1:5000/api/connection -H "X-Api-Key: <chiave API>" -H "Content-Type: application/json" \
+curl -s -X POST http://10.42.0.1:5000/api/connection -H "X-Api-Key: <API key>" -H "Content-Type: application/json" \
   -d '{"command":"connect","port":"/dev/ttyACM0","baudrate":115200}'
 ```
 
-OctoPrint ascolta sulla porta 5000 di LAN (10.42.0.1), AP (10.42.1.1) e VPN; l'unita' mette una regola nft che la blocca da `wlwan` (la rete dello studentato). Se la stampante risulta "Offline" dopo un riavvio, e' normale: va ricollegata come sopra.
+OctoPrint listens on port 5000 on LAN (10.42.0.1), AP (10.42.1.1) and VPN; the unit adds an nft rule that blocks it from `wlwan` (the upstream network). If the printer shows "Offline" after a reboot, that is normal: connect it again as above.
 
-Webcam in OctoPrint (Impostazioni > Classic Webcam): stream `http://10.77.0.3:8080/stream`, snapshot `http://127.0.0.1:8080/snapshot`, formato 4:3.
+Webcam in OctoPrint (Settings > Classic Webcam): stream `http://10.77.0.3:8080/stream`, snapshot `http://127.0.0.1:8080/snapshot`, 4:3.
 
-Avvisi della stampa e spegnimento a fine stampa (`stampante-guardia`): scrivi `/srv/dati/stato/telegram.env` (600, utente `pi`) con
-`TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` e `PRESA` (indirizzo `http://...local` della presa Shelly della stampante), poi
-`python -B /srv/dati/stato/stampante-guardia.py --prova` con il python del venv di OctoPrint.
+Print notifications and power off at the end of a print (`stampante-guardia`): write `/srv/dati/stato/telegram.env` (600, user `pi`) with
+`TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` and `PRESA` (`http://...local` address of the printer's Shelly plug), then
+`python -B /srv/dati/stato/stampante-guardia.py --prova` with the python of the OctoPrint venv.
 
-Comandi dal bot di casa (`stampante-cmd.py`): in `authorized_keys` di `pi` una riga per la chiave del bot,
-`restrict,command="/srv/dati/octoprint/venv/bin/python -B /srv/dati/stato/stampante-cmd.py" <chiave pubblica>` (con la root in
-overlay va scritta anche in `/media/root-ro`). La chiave sa solo eseguire quel programma, che ricontrolla lo stato prima di agire.
+Commands from the home bot (`stampante-cmd.py`): in `authorized_keys` of `pi` one line for the bot key,
+`restrict,command="/srv/dati/octoprint/venv/bin/python -B /srv/dati/stato/stampante-cmd.py" <public key>` (with root in
+overlay write it in `/media/root-ro` too). The key can only run that program, which checks the state again before acting.
 
-Rilevamento stampe fallite (plugin Obico, installato da `ricrea.sh`): in OctoPrint, impostazioni di Obico, indica il proprio server
-Obico, disattiva lo streaming video (il Pi 3 manda solo le foto) e collega la stampante col codice dato dal server.
+Failed print detection (Obico plugin, installed by `ricrea.sh`): in OctoPrint, Obico settings, point to your own Obico
+server, turn video streaming off (the Pi 3 sends pictures only) and link the printer with the code given by the server.
 
-## 6. Reti di riserva (facoltativo)
+## 6. Backup networks (optional)
 
-L'hotspot del telefono (priorita' 50) e' un profilo aggiunto a mano con `strumenti/aggiungi-rete.sh` (vedi `README.md`, "Aggiungere una rete"); non sta in `ponte.conf`.
+The phone hotspot (priority 50) is a profile added by hand with `strumenti/aggiungi-rete.sh` (see `README.md`, "Adding a network"); it is not in `ponte.conf`.
 
-## 7. SD in sola lettura (a servizio funzionante)
+## 7. Read only SD card (with the service working)
 
 ```bash
-sudo raspi-config nonint do_overlayfs 0 && sudo reboot      # attiva
-grep -o 'overlayroot=[^ ]*' /boot/firmware/cmdline.txt     # deve essere  overlayroot=tmpfs:recurse=0
+sudo raspi-config nonint do_overlayfs 0 && sudo reboot      # enable
+grep -o 'overlayroot=[^ ]*' /boot/firmware/cmdline.txt     # must be  overlayroot=tmpfs:recurse=0
 ```
 
-**Trappola**: in `cmdline.txt` serve `overlayroot=tmpfs:recurse=0`. Senza `recurse=0` l'overlay copre `/srv/dati` e OctoPrint parte senza dati. Se manca, modificalo (con `/boot/firmware` rimontata in scrittura: `sudo mount -o remount,rw /boot/firmware`) e riavvia.
-Per modificare qualcosa poi: `do_overlayfs 1`, riavvio, modifica, `do_overlayfs 0`, riavvio; oppure `strumenti/installa-a-caldo.sh` (vedi `README.md`). Il `cmdline.txt` del ponte e' in `riferimento/boot-cmdline-config.txt`.
+**Pitfall**: `cmdline.txt` needs `overlayroot=tmpfs:recurse=0`. Without `recurse=0` the overlay covers `/srv/dati` and OctoPrint starts with no data. If it is missing, edit it (with `/boot/firmware` remounted read write: `sudo mount -o remount,rw /boot/firmware`) and reboot.
+To change something later: `do_overlayfs 1`, reboot, change, `do_overlayfs 0`, reboot; or `strumenti/installa-a-caldo.sh` (see `README.md`). The bridge's `cmdline.txt` is in `riferimento/boot-cmdline-config.txt`.
 
-## 8. Verifica finale
+## 8. Final check
 
 ```bash
-findmnt /                 # overlay su overlayroot
+findmnt /                 # overlay on overlayroot
 findmnt /srv/dati         # /dev/mmcblk0p3, rw
-cat /proc/cmdline         # contiene overlayroot=tmpfs:recurse=0
-nmcli con show --active   # ponte-wifi (su wlwan), ponte-lan (eth0), wg-ponte
-ip -br a                  # eth0 10.42.0.1, wlap 10.42.1.1, wlwan col DHCP della rete, wg-ponte
+cat /proc/cmdline         # contains overlayroot=tmpfs:recurse=0
+nmcli con show --active   # ponte-wifi (on wlwan), ponte-lan (eth0), wg-ponte
+ip -br a                  # eth0 10.42.0.1, wlap 10.42.1.1, wlwan with the network's DHCP, wg-ponte
 systemctl is-active ponte-ap ponte-guardia ponte-reti ponte-schermo octoprint enjoybuds-vita
-journalctl -t portale-login -n 5 --no-pager      # esito dell'ultimo login
-sudo nft list ruleset | grep -E "ponte-ap|octoprint|nm-shared-eth0"    # confronta con riferimento/nft-ruleset-vivo.txt
-curl -s http://10.42.0.1:5000/api/version -H "X-Api-Key: <chiave API>"  # OctoPrint 1.11.8
-ping -c1 <un indirizzo dentro la VPN>             # la VPN e' su
+journalctl -t portale-login -n 5 --no-pager      # result of the last login
+sudo nft list ruleset | grep -E "ponte-ap|octoprint|nm-shared-eth0"    # compare with riferimento/nft-ruleset-vivo.txt
+curl -s http://10.42.0.1:5000/api/version -H "X-Api-Key: <API key>"    # OctoPrint 1.11.8
+ping -c1 <an address inside the VPN>             # the VPN is up
 ```
 
-Dal PC: dal WiFi `ponte` e dallo switch si arriva a internet; dallo switch e dal WiFi **non** si arriva alla VPN (regola voluta). Lo schermino mostra la pagina di stato e si spegne dalle 23:00 alle 7:30.
+From the PC: from the `ponte` WiFi and from the switch you reach the internet; from the switch and the WiFi you do **not** reach the VPN (intended rule). The screen shows the status page and turns off from 23:00 to 7:30.
 
-## Cosa NON si ritrova dopo un rifacimento
+## What does NOT come back after a rebuild
 
-- File G-code caricati in OctoPrint, cronologia, utenti e sessioni (l'utente si ricrea al passo 4).
-- Chiavi host SSH del Pi: nuove; sul PC `ssh-keygen -R 10.42.0.1` (e l'alias) e conferma l'impronta nuova.
-- Profili WiFi aggiunti con `aggiungi-rete.sh` (passo 6).
-- Il log del ponte (volatile per scelta).
+- G-code files uploaded to OctoPrint, history, users and sessions (the user is created again at step 4).
+- The Pi's SSH host keys: new ones; on the PC `ssh-keygen -R 10.42.0.1` (and the alias) and confirm the new fingerprint.
+- WiFi profiles added with `aggiungi-rete.sh` (step 6).
+- The bridge log (volatile by choice).
 
-## Non provato
+## Not tested
 
-`ricrea.sh` e' controllato solo con `bash -n` e `shellcheck`: non e' stato eseguito su un Pi pulito. Il passo 3 (creazione della partizione dati) e' descritto, non provato da zero in questa forma.
+`ricrea.sh` is only checked with `bash -n` and `shellcheck`: it has not been run on a clean Pi. Step 3 (creating the data partition) is described, not tested from scratch in this form.
